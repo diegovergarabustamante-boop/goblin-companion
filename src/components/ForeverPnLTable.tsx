@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import type { ForeverPnlResponse, ForeverSaleDto } from '../../shared/forever'
@@ -84,6 +84,22 @@ const COLUMNS_KEY = 'goblin_forever_pnl_columns'
 const CARDS_KEY = 'goblin_forever_pnl_cards'
 const LIMIT_KEY = 'goblin_forever_pnl_limit'
 const SPLIT_KEY = 'goblin_forever_pnl_split'
+const WIDTHS_KEY = 'goblin_forever_pnl_widths'
+const MIN_WEIGHT = 3
+
+function loadWidths(): Record<string, number> {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(WIDTHS_KEY) ?? '{}')
+    if (!parsed || typeof parsed !== 'object') return {}
+    const out: Record<string, number> = {}
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v > 0) out[k] = v
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
 const PRICE_MODE_KEY = 'goblin_forever_pnl_price_mode'
 const BOUGHT_ONLY_KEY = 'goblin_forever_pnl_bought_only'
 
@@ -245,6 +261,10 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
   const [split, setSplit] = useState(loadSplit)
   const [priceMode, setPriceMode] = useState<PriceMode>(() => (loadFlag(PRICE_MODE_KEY) ? 'total' : 'unit'))
   const [boughtOnly, setBoughtOnly] = useState(() => loadFlag(BOUGHT_ONLY_KEY))
+  const [widths, setWidths] = useState<Record<string, number>>(loadWidths)
+  const widthsRef = useRef(widths)
+  widthsRef.current = widths
+  const tableRef = useRef<HTMLTableElement>(null)
 
   const [columns, setColumns] = useState<ColumnDef[]>(loadColumns)
   const [cards, setCards] = useState<CardDef[]>(loadCards)
@@ -338,8 +358,42 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
   }, [filtered, columns])
 
   const visibleCols = columns.filter((c) => c.visible)
-  const totalWeight = visibleCols.reduce((sum, c) => sum + c.widthPercent, 0) || 1
-  const colWidth = (c: ColumnDef): string => `${((c.widthPercent / totalWeight) * 100).toFixed(1)}%`
+  const weightOf = (c: ColumnDef): number => widths[c.id] ?? c.widthPercent
+  const totalWeight = visibleCols.reduce((sum, c) => sum + weightOf(c), 0) || 1
+  const colWidth = (c: ColumnDef): string => `${((weightOf(c) / totalWeight) * 100).toFixed(2)}%`
+
+  // Arrastrar el borde derecho de una columna traspasa ancho con la vecina de la derecha (la tabla mantiene 100%).
+  const startResize = (e: React.MouseEvent, index: number): void => {
+    const left = visibleCols[index]
+    const right = visibleCols[index + 1]
+    const tableWidth = tableRef.current?.getBoundingClientRect().width
+    if (!left || !right || !tableWidth) return
+    e.preventDefault()
+    e.stopPropagation()
+    const startX = e.clientX
+    const leftStart = weightOf(left)
+    const rightStart = weightOf(right)
+    const pair = leftStart + rightStart
+    const perPx = totalWeight / tableWidth
+    const min = Math.min(MIN_WEIGHT, pair / 2)
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+    let latest: Record<string, number> | null = null
+    const onMove = (ev: MouseEvent): void => {
+      const nextLeft = Math.min(pair - min, Math.max(min, leftStart + (ev.clientX - startX) * perPx))
+      latest = { ...widthsRef.current, [left.id]: nextLeft, [right.id]: pair - nextLeft }
+      setWidths(latest)
+    }
+    const onUp = (): void => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+      if (latest) persist(WIDTHS_KEY, latest)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
   const visibleCards = cards.filter((c) => c.visible)
 
   const net = data?.netProfitCopper ?? 0
@@ -670,7 +724,11 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
                     const next = move(columns, i, dir)
                     if (next) updateColumns(next)
                   }}
-                  onReset={() => updateColumns(DEFAULT_COLUMNS)}
+                  onReset={() => {
+                    updateColumns(DEFAULT_COLUMNS)
+                    setWidths({})
+                    persist(WIDTHS_KEY, {})
+                  }}
                   onClose={() => setShowColMenu(false)}
                 />
                 <ToggleButton
@@ -738,17 +796,31 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
               <div style={{ padding: 40, textAlign: 'center', color: '#7dd3fc' }}>All columns are hidden. Use ⚙️ Columns to enable them.</div>
             ) : (
               <div className="forever-table-wrap">
-                <table className="forever-table">
+                <table className="forever-table" ref={tableRef}>
                   <thead>
                     <tr>
                       {visibleCols.map((c, i) => (
                         <th
                           key={c.id}
-                          style={{ width: colWidth(c) }}
+                          style={{ width: colWidth(c), position: 'relative' }}
                           className={i === visibleCols.length - 1 ? 'forever-th forever-th--last' : 'forever-th'}
                           title={c.id === 'buyPrice' ? (priceMode === 'unit' ? 'Per unit' : 'Total for the units sold') : (c.hint ?? c.label)}
                         >
                           {c.id === 'buyPrice' ? `${c.label} (${priceMode === 'unit' ? 'unit' : 'total'})` : c.label}
+                          {i < visibleCols.length - 1 ? (
+                            <span
+                              className="forever-resizer"
+                              onMouseDown={(e) => startResize(e, i)}
+                              onDoubleClick={() => {
+                                const next = { ...widths }
+                                delete next[c.id]
+                                delete next[visibleCols[i + 1].id]
+                                setWidths(next)
+                                persist(WIDTHS_KEY, next)
+                              }}
+                              title="Drag to resize · double-click to reset these two columns"
+                            />
+                          ) : null}
                         </th>
                       ))}
                     </tr>

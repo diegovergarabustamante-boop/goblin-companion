@@ -1210,3 +1210,18 @@ a[data-wowhead]:hover {
   text-align: center;
   pointer-events: none;
 }
+
+.forever-resizer {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  width: 9px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 2;
+}
+
+.forever-resizer:hover,
+.forever-resizer:active {
+  background: linear-gradient(90deg, transparent 3px, rgba(186, 230, 253, 0.9) 3px, rgba(186, 230, 253, 0.9) 5px, transparent 5px);
+}
