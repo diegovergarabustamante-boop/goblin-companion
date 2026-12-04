@@ -159,10 +159,11 @@ export class UpdateManager {
       const latestVer = rawTag.replace(/^v/i, '')
       const hasUpdate = isNewerVersion(currentVer, latestVer)
 
-      // Find exe installer in assets if available
+      // Find exe installer in assets if available. Never fall back to the release HTML page:
+      // downloading that as .exe makes Windows show "This app can't run on your PC".
       let exeDownloadUrl: string | null = null
       if (release.assets && Array.isArray(release.assets)) {
-        const exeAsset = release.assets.find((a) => a.name?.endsWith('.exe'))
+        const exeAsset = release.assets.find((a) => a.name?.endsWith('.exe') && a.browser_download_url)
         if (exeAsset?.browser_download_url) {
           exeDownloadUrl = exeAsset.browser_download_url
         }
@@ -170,19 +171,27 @@ export class UpdateManager {
 
       this.status = {
         checking: false,
-        hasUpdate,
+        hasUpdate: hasUpdate && Boolean(exeDownloadUrl),
         currentVersion: currentVer,
         latestVersion: latestVer,
         releaseUrl: release.html_url ?? `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases`,
-        downloadUrl: exeDownloadUrl ?? release.html_url ?? null,
+        downloadUrl: exeDownloadUrl,
         releaseNotes: release.body ?? null,
         publishedAt: release.published_at ?? null,
-        error: null,
+        error: hasUpdate && !exeDownloadUrl
+          ? `v${latestVer} is published but has no Windows installer asset yet`
+          : null,
         lastCheckedAt: new Date().toISOString()
       }
 
-      if (hasUpdate) {
+      if (hasUpdate && exeDownloadUrl) {
         appendActivity('success', `✨ New version available (v${latestVer})`, `Current: v${currentVer} · Click update badge to install`)
+      } else if (hasUpdate && !exeDownloadUrl) {
+        appendActivity(
+          'warn',
+          `⚠️ v${latestVer} published without installer`,
+          'Open the release page and wait for GoblinCompanion-Setup-*.exe to appear'
+        )
       } else {
         appendActivity('info', '✅ Application up to date', `Version v${currentVer} is the latest`)
       }
@@ -203,9 +212,12 @@ export class UpdateManager {
       return { ok: false, error: 'Download already in progress' }
     }
 
-    const downloadUrl = this.status.downloadUrl || this.status.releaseUrl
-    if (!downloadUrl) {
-      return { ok: false, error: 'No download URL available' }
+    const downloadUrl = this.status.downloadUrl
+    if (!downloadUrl || !/\.exe(\?|$)/i.test(downloadUrl)) {
+      return {
+        ok: false,
+        error: 'No Windows installer (.exe) is available for this release yet. Open the GitHub release page instead.'
+      }
     }
 
     this.isDownloading = true
