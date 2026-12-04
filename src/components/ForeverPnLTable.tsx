@@ -22,6 +22,7 @@ type ColumnId =
   | 'buyPrice'
   | 'sellPrice'
   | 'ahCut'
+  | 'received'
   | 'deposit'
   | 'netProfit'
 
@@ -44,6 +45,13 @@ const DEFAULT_COLUMNS: ColumnDef[] = [
   { id: 'sellPrice', label: 'Sell Price', visible: true, widthPercent: 9, hint: 'Per unit, before the AH cut' },
   { id: 'ahCut', label: 'AH Cut', visible: true, widthPercent: 8, hint: 'Total taken by the auction house on this sale' },
   {
+    id: 'received',
+    label: 'Gold Received',
+    visible: true,
+    widthPercent: 9,
+    hint: 'Total gold that arrived in your mailbox for this sale (gross − AH cut), before cost and deposits'
+  },
+  {
     id: 'deposit',
     label: 'Deposit Lost',
     visible: true,
@@ -53,7 +61,7 @@ const DEFAULT_COLUMNS: ColumnDef[] = [
   { id: 'netProfit', label: 'Net Profit', visible: true, widthPercent: 11, hint: '(received − cost) × qty − deposit lost' }
 ]
 
-type CardId = 'gross' | 'ahCut' | 'deposit' | 'cost' | 'net' | 'sales'
+type CardId = 'gross' | 'ahCut' | 'received' | 'deposit' | 'cost' | 'net' | 'sales'
 
 interface CardDef {
   id: CardId
@@ -64,6 +72,7 @@ interface CardDef {
 const DEFAULT_CARDS: CardDef[] = [
   { id: 'gross', label: 'Gross Revenue', visible: true },
   { id: 'ahCut', label: 'AH Cut Paid', visible: true },
+  { id: 'received', label: 'Gold Received', visible: true },
   { id: 'deposit', label: 'Deposits Lost', visible: true },
   { id: 'cost', label: 'Total Cost', visible: true },
   { id: 'net', label: 'Net Profit / Loss', visible: true },
@@ -73,6 +82,17 @@ const DEFAULT_CARDS: CardDef[] = [
 const COLUMNS_KEY = 'goblin_forever_pnl_columns'
 const CARDS_KEY = 'goblin_forever_pnl_cards'
 const LIMIT_KEY = 'goblin_forever_pnl_limit'
+const SPLIT_KEY = 'goblin_forever_pnl_split'
+
+const AH_LABELS = { alliance: 'Alliance', blackwater: 'Blackwater (neutral)', horde: 'Horde' } as const
+
+function loadSplit(): boolean {
+  try {
+    return localStorage.getItem(SPLIT_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
 const LIMIT_OPTIONS = [100, 250, 500, 0] as const
 
 function loadColumns(): ColumnDef[] {
@@ -128,16 +148,17 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [limit, setLimit] = useState(loadLimit)
+  const [split, setSplit] = useState(loadSplit)
 
   const [columns, setColumns] = useState<ColumnDef[]>(loadColumns)
   const [cards, setCards] = useState<CardDef[]>(loadCards)
   const [showColMenu, setShowColMenu] = useState(false)
   const [showCardMenu, setShowCardMenu] = useState(false)
 
-  const load = useCallback(async (nextLimit: number) => {
+  const load = useCallback(async (nextLimit: number, splitByPurchase: boolean) => {
     setLoading(true)
     try {
-      const res = await window.goblin.getForeverPnl(nextLimit)
+      const res = await window.goblin.getForeverPnl(nextLimit, splitByPurchase)
       setData(res)
       if (res.ok) setTimeout(refreshWowhead, 300)
     } catch (err) {
@@ -148,8 +169,18 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
   }, [])
 
   useEffect(() => {
-    void load(limit)
-  }, [load, limit])
+    void load(limit, split)
+  }, [load, limit, split])
+
+  const toggleSplit = (): void => {
+    const next = !split
+    setSplit(next)
+    try {
+      localStorage.setItem(SPLIT_KEY, String(next))
+    } catch {
+      // ignore
+    }
+  }
 
   const changeLimit = (value: number): void => {
     setLimit(value)
@@ -210,12 +241,21 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
       case 'item':
         return (
           <td key={col} className={cls} style={{ overflow: 'visible' }}>
-            <WowItemLinkCell blizzardId={bId} itemName={sale.itemName} quantity={sale.quantity} />
+            <WowItemLinkCell blizzardId={bId} itemName={sale.itemName} quantity={sale.quantity} source="forever" />
           </td>
         )
       case 'buyer':
         return (
-          <td key={col} className={cls} style={{ color: stringToColor(sale.buyer), fontWeight: 600 }} title={sale.buyer}>
+          <td
+            key={col}
+            className={cls}
+            style={{ color: stringToColor(sale.buyer), fontWeight: 600 }}
+            title={
+              /^multiple/i.test(sale.buyer)
+                ? 'The mail invoice for this sale had several buyers. WoW does not give their names to addons, so TSM only records "Multiple Buyers".'
+                : sale.buyer
+            }
+          >
             {sale.buyer || <Dash />}
           </td>
         )
@@ -267,6 +307,12 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
         return (
           <td key={col} className={cls} style={{ overflow: 'visible', background: 'rgba(56,189,248,0.07)' }}>
             {sale.ahCutCopper > 0 ? <CoinBadge copper={-sale.ahCutCopper} fontSize="1em" /> : <Dash />}
+          </td>
+        )
+      case 'received':
+        return (
+          <td key={col} className={cls} style={{ overflow: 'visible' }}>
+            <CoinBadge copper={sale.receivedCopper} fontSize="1em" />
           </td>
         )
       case 'deposit':
@@ -329,6 +375,21 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
                 <CoinBadge copper={data?.ahCutCopper ?? 0} />
               </div>
               <div style={{ fontSize: '0.72em', color: '#94a3b8', marginTop: 2 }}>{data?.assumptions?.ahCutPct ?? 5}% of every sale</div>
+            </div>
+          </>
+        )
+      case 'received':
+        return card(
+          'rgba(125,211,252,0.4)',
+          'linear-gradient(135deg,rgba(125,211,252,0.16),rgba(12,74,110,0.35))',
+          <>
+            <img src="./images/goblin_assets/coin_badge_1.png" alt="" style={{ width: 36, height: 36, objectFit: 'contain' }} />
+            <div>
+              <div style={mutedLabel}>Gold Received</div>
+              <div style={{ marginTop: 2, color: '#bae6fd' }}>
+                <CoinBadge copper={data?.receivedCopper ?? 0} />
+              </div>
+              <div style={{ fontSize: '0.72em', color: '#94a3b8', marginTop: 2 }}>Arrived in your mail, after the AH cut</div>
             </div>
           </>
         )
@@ -512,6 +573,25 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
                   Showing {filtered.length} of {history.toLocaleString()} sales
                   {oldest ? ` · back to ${formatLocalDateTime(oldest).slice(0, 10)}` : ''}
                 </span>
+                <div className="pnl-latest-wrap">
+                  <button
+                    type="button"
+                    className="btn btn--secondary"
+                    onClick={toggleSplit}
+                    style={{
+                      padding: '8px 12px',
+                      fontSize: '0.85em',
+                      borderColor: split ? '#22d3ee' : undefined,
+                      background: split ? 'rgba(34,211,238,0.15)' : undefined,
+                      color: split ? '#67e8f9' : undefined
+                    }}
+                  >
+                    {split ? '● Split by purchase' : '○ Split by purchase'}
+                  </button>
+                  <div className="pnl-latest-tooltip" role="tooltip">
+                    Breaks each sale into one row per purchase it came from (oldest purchase first). A sale of 27 bought as 4 + 10 + 13 becomes three rows, each with its own buy date and price. Off: one row per sale using the latest earlier purchase.
+                  </div>
+                </div>
                 <select
                   className="forever-select"
                   value={limit}
@@ -524,7 +604,7 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
                     </option>
                   ))}
                 </select>
-                <button type="button" className="btn btn--secondary" onClick={() => void load(limit)} disabled={loading} style={{ padding: '8px 14px', fontSize: '0.85em' }}>
+                <button type="button" className="btn btn--secondary" onClick={() => void load(limit, split)} disabled={loading} style={{ padding: '8px 14px', fontSize: '0.85em' }}>
                   <img src="./images/goblin_assets/sync.png" alt="" style={{ width: 16, height: 16, animation: loading ? 'spin 1s linear infinite' : 'none' }} />
                   <span>Refresh</span>
                 </button>
@@ -565,7 +645,7 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
 
             {data?.ok && data.assumptions ? (
               <p className="forever-footnote">
-                TSM stores sales already net of the AH cut and never records deposits, so both are calculated: the gross price is rebuilt from what you received, and each expired/cancelled post loses max(1c, vendor price × stack × rate) with the rate set by the post duration of the item&apos;s TSM Auctioning operation (2 h 5% · 8 h 20% · 24 h 60%; {data.assumptions.defaultPostHours} h for items without one). TSM does not record which auction house a sale happened in, so the {data.assumptions.ahType} house ({data.assumptions.ahCutPct}% cut) is assumed.
+                TSM stores sales already net of the AH cut and never records deposits, so both are calculated: the gross price is rebuilt from what you received, and each expired/cancelled post loses max(1c, vendor price × stack × rate), the rate coming from the post duration of the item&apos;s TSM Auctioning operation (2 h 5% · 8 h 20% · 24 h 60%; {data.assumptions.defaultPostHours} h for items without one). Lost posts are assigned to the next sale of the same item with the same stack size. TSM does not record where a sale happened, so the {AH_LABELS[data.assumptions.auctionHouse]} auction house ({data.assumptions.ahCutPct}% cut) from Settings is assumed.
               </p>
             ) : null}
           </section>

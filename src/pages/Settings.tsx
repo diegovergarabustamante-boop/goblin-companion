@@ -283,8 +283,19 @@ function Settings({ onLogout }: SettingsProps): JSX.Element {
             placeholder="D:\World of Warcraft\_forever_\WTF\Account\<account>\SavedVariables"
           />
         </label>
+        <label className="field" style={{ marginTop: '10px' }}>
+          <span>Auction house where you sell</span>
+          <select
+            value={settings.foreverAuctionHouse}
+            onChange={(event) => patch({ foreverAuctionHouse: event.target.value as CompanionSettings['foreverAuctionHouse'] })}
+          >
+            <option value="alliance">Alliance — 5% cut, base deposit</option>
+            <option value="horde">Horde — 5% cut, base deposit</option>
+            <option value="blackwater">Blackwater (neutral) — 15% cut, deposit ×5</option>
+          </select>
+        </label>
         <p style={{ margin: '10px 0 0', fontSize: '0.8em', color: '#94a3b8' }}>
-          That's all you need to set. AH cut and deposits are calculated automatically from your TSM data (sale prices, expired/cancelled posts, vendor prices and your Auctioning operations&apos; post duration).
+          TSM does not record which auction house a sale happened in, so this applies to your whole history. Everything else (deposits, post duration, vendor prices) is calculated automatically from your TSM data.
         </p>
       </section>
 

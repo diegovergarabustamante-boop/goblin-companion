@@ -5,6 +5,9 @@
  * - `buyPriceCopper`, `sellPriceCopper`, `netReceivedPerUnitCopper`: por unidad.
  * - `ahCutCopper`, `depositLostCopper`, `netProfitCopper`: total de la fila.
  */
+/** Casa de subastas donde se asume que vendes (define corte y multiplicador de depósito). */
+export type ForeverAuctionHouse = 'alliance' | 'blackwater' | 'horde'
+
 export interface ForeverSaleDto {
   id: string
   itemId: string
@@ -23,6 +26,8 @@ export interface ForeverSaleDto {
   sellPriceCopper: number
   /** Lo que realmente recibiste por unidad (lo que guarda TSM). */
   netReceivedPerUnitCopper: number
+  /** Oro total recibido en el correo por esta fila (ya sin corte de AH), antes de costo y depósito. */
+  receivedCopper: number
   /** Corte de AH total de la fila. */
   ahCutCopper: number
   /** Depósito perdido (estimado) por posteos vencidos/cancelados atribuidos a esta venta. */
@@ -41,6 +46,8 @@ export interface ForeverPnlResponse {
   sourcePath?: string
   fileModifiedAt?: string
   grossRevenueCopper?: number
+  /** Oro total que recibiste (bruto − corte de AH). */
+  receivedCopper?: number
   ahCutCopper?: number
   depositLostCopper?: number
   /** Depósito estimado perdido en items que nunca se vendieron (no aparece en ninguna fila). */
@@ -51,8 +58,8 @@ export interface ForeverPnlResponse {
   missingVendorPrices?: number
   /** Lo que se asumió porque TSM no lo registra. */
   assumptions?: {
-    /** TSM no guarda en qué casa de subastas se vendió. */
-    ahType: 'faction' | 'neutral'
+    /** TSM no guarda en qué casa de subastas se vendió: sale de Settings. */
+    auctionHouse: ForeverAuctionHouse
     ahCutPct: number
     /** Duración (h) usada para items sin operación de Auctioning (posteo manual). */
     defaultPostHours: number

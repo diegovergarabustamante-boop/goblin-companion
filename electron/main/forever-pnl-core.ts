@@ -11,17 +11,16 @@
  * - El depósito no se guarda en ningún lado: se calcula con la fórmula de Forever
  *   `max(1c, precio de vendor total del stack × tasa de duración)`, por posteo.
  *   La duración sale de la operación de Auctioning del item (ver forever-tsm-config.ts).
- * - TSM tampoco guarda en qué casa de subastas se vendió (facción o neutral).
+ * - TSM tampoco guarda en qué casa de subastas se vendió: se toma de los ajustes.
  */
-import type { ForeverPnlResponse, ForeverSaleDto } from '../../shared/forever'
+import type { ForeverAuctionHouse, ForeverPnlResponse, ForeverSaleDto } from '../../shared/forever'
 import type { ForeverPostingConfig } from './forever-tsm-config'
 
-export type AhType = 'faction' | 'neutral'
-
-/** Casa de facción: 5% de corte, depósito base. Neutral: 15% de corte y depósito ×5. */
-export const AH_RULES: Record<AhType, { cutPct: number; depositMultiplier: number }> = {
-  faction: { cutPct: 5, depositMultiplier: 1 },
-  neutral: { cutPct: 15, depositMultiplier: 5 }
+/** Alliance/Horde (facción): 5% de corte, depósito base. Blackwater (neutral): 15% de corte y depósito ×5. */
+export const AH_RULES: Record<ForeverAuctionHouse, { cutPct: number; depositMultiplier: number }> = {
+  alliance: { cutPct: 5, depositMultiplier: 1 },
+  horde: { cutPct: 5, depositMultiplier: 1 },
+  blackwater: { cutPct: 15, depositMultiplier: 5 }
 }
 
 /** Fracción del precio de vendor total que cuesta el depósito, por duración (casa de facción). */
@@ -65,7 +64,9 @@ export interface ParsedAccounting {
 
 export interface ForeverCoreOptions {
   /** TSM no registra dónde se vendió; se asume esta casa para todo el historial. */
-  ahType: AhType
+  auctionHouse: ForeverAuctionHouse
+  /** Separa cada venta en una fila por compra de origen (costo FIFO) en vez de una sola fila. */
+  splitByPurchase: boolean
   /** Máximo de filas devueltas; 0 o negativo = todas. Los totales siempre cubren todo el historial. */
   limit: number
 }
@@ -180,19 +181,22 @@ export function depositPerPostCopper(
   vendorSellCopper: number,
   stackSize: number,
   postHours: number,
-  ahType: AhType
+  house: ForeverAuctionHouse
 ): number {
   const rate = DEPOSIT_RATE_BY_HOURS[postHours] ?? DEPOSIT_RATE_BY_HOURS[24]
-  return Math.max(1, Math.floor(vendorSellCopper * stackSize * rate * AH_RULES[ahType].depositMultiplier))
+  return Math.max(1, Math.floor(vendorSellCopper * stackSize * rate * AH_RULES[house].depositMultiplier))
 }
 
-interface Counter {
-  soldUnits: number
-  soldPosts: number
+interface PurchaseLot {
+  itemId: string
+  timeTsm: number
+  priceCopper: number
+  remaining: number
+}
+
+interface SaleAttribution {
   failedPosts: number
-  /** Depósito total perdido (cobre) en posteos vencidos/cancelados de este item. */
   lostCopper: number
-  hasFailed: boolean
 }
 
 export function buildForeverPnl(
@@ -205,44 +209,64 @@ export function buildForeverPnl(
   sales: ForeverSaleDto[]
   realms: string[]
 } {
-  const cutRate = AH_RULES[opts.ahType].cutPct / 100
+  const cutRate = AH_RULES[opts.auctionHouse].cutPct / 100
   const key = (realm: string, itemId: string): string => `${realm}|${itemId}`
 
-  // Contadores por (realm, item exacto)
-  const counters = new Map<string, Counter>()
-  const counter = (k: string): Counter => {
-    let c = counters.get(k)
-    if (!c) {
-      c = { soldUnits: 0, soldPosts: 0, failedPosts: 0, lostCopper: 0, hasFailed: false }
-      counters.set(k, c)
-    }
-    return c
-  }
-  for (const s of parsed.sales) {
-    const c = counter(key(s.realm, s.itemId))
-    c.soldUnits += s.quantity
-    c.soldPosts += s.quantity / s.stackSize
-  }
+  // Ventas en orden cronológico; `salesByKey` guarda sus índices por (reino, item exacto).
+  const salesAsc = [...parsed.sales].sort((a, b) => a.timeTsm - b.timeTsm)
+  const salesByKey = new Map<string, number[]>()
+  salesAsc.forEach((s, i) => {
+    const k = key(s.realm, s.itemId)
+    if (!salesByKey.has(k)) salesByKey.set(k, [])
+    salesByKey.get(k)!.push(i)
+  })
 
-  // Depósito perdido: cada posteo vencido/cancelado pierde el depósito de su stack.
+  // ─── Atribución de posteos fallidos ────────────────────────────────────────
+  // Cada posteo vencido/cancelado pertenece a la PRIMERA venta posterior del mismo item cuyo
+  // tamaño de stack coincide (se re-postea el mismo stack hasta que se vende). Si ninguna
+  // coincide, a la primera venta posterior de cualquier stack (p. ej. cancelaste stacks de 7 y
+  // 20 para re-postear 27 juntos). Si no hay venta posterior, es depósito perdido sin vender.
+  const attribution: SaleAttribution[] = salesAsc.map(() => ({ failedPosts: 0, lostCopper: 0 }))
   const missing = new Set<number>()
+  let unsoldDeposit = 0
   for (const f of [...parsed.expired, ...parsed.cancelled]) {
-    const c = counter(key(f.realm, f.itemId))
     const posts = Math.max(1, Math.round(f.quantity / f.stackSize))
-    c.failedPosts += posts
-    c.hasFailed = true
     const id = extractBlizzardId(f.itemId)
     const vendor = id ? vendorPrices.get(id) : undefined
+    let lost = 0
     if (vendor === undefined) {
       if (id) missing.add(id)
-      continue
+    } else {
+      lost = posts * depositPerPostCopper(vendor, f.stackSize, posting.postHoursFor(f.itemId), opts.auctionHouse)
     }
-    c.lostCopper += posts * depositPerPostCopper(vendor, f.stackSize, posting.postHoursFor(f.itemId), opts.ahType)
+
+    let target = -1
+    let firstAfter = -1
+    for (const idx of salesByKey.get(key(f.realm, f.itemId)) ?? []) {
+      const s = salesAsc[idx]
+      if (s.timeTsm < f.timeTsm) continue
+      if (firstAfter < 0) firstAfter = idx
+      if (s.stackSize === f.stackSize) {
+        target = idx
+        break
+      }
+    }
+    if (target < 0) target = firstAfter
+
+    if (target < 0) {
+      unsoldDeposit += lost
+    } else {
+      attribution[target].failedPosts += posts
+      attribution[target].lostCopper += lost
+    }
   }
 
-  // Compras indexadas por (realm, item) y (realm, base), más recientes primero
+  // ─── Costo de compra ───────────────────────────────────────────────────────
+  // Modo normal: última compra anterior a la venta (igual que el P&L de retail).
   const buysExact = new Map<string, TsmBuyRecord[]>()
   const buysBase = new Map<string, TsmBuyRecord[]>()
+  // Modo por compra (FIFO): lotes por (reino, item base), consumidos en orden cronológico.
+  const lotsByBase = new Map<string, PurchaseLot[]>()
   for (const b of parsed.buys) {
     const ke = key(b.realm, b.itemId)
     const kb = key(b.realm, b.baseId)
@@ -250,70 +274,89 @@ export function buildForeverPnl(
     buysExact.get(ke)!.push(b)
     if (!buysBase.has(kb)) buysBase.set(kb, [])
     buysBase.get(kb)!.push(b)
+    if (!lotsByBase.has(kb)) lotsByBase.set(kb, [])
+    lotsByBase.get(kb)!.push({ itemId: b.itemId, timeTsm: b.timeTsm, priceCopper: b.priceCopper, remaining: b.quantity })
   }
   for (const list of buysExact.values()) list.sort((a, b) => b.timeTsm - a.timeTsm)
   for (const list of buysBase.values()) list.sort((a, b) => b.timeTsm - a.timeTsm)
+  for (const list of lotsByBase.values()) list.sort((a, b) => a.timeTsm - b.timeTsm)
 
-  const sortedSales = [...parsed.sales].sort((a, b) => b.timeTsm - a.timeTsm)
-  const rows: ForeverSaleDto[] = []
+  interface Portion {
+    qty: number
+    buyPrice: number
+    buyTime?: number
+  }
 
-  for (const s of sortedSales) {
-    const c = counters.get(key(s.realm, s.itemId))!
-    const qty = s.quantity
-
-    let buyPrice = 0
-    let buyTime: number | undefined
-    const exact = (buysExact.get(key(s.realm, s.itemId)) ?? []).find((b) => b.timeTsm <= s.timeTsm)
-    const prior = exact ?? (buysBase.get(key(s.realm, s.baseId)) ?? []).find((b) => b.timeTsm <= s.timeTsm)
-    if (prior) {
-      buyPrice = prior.priceCopper
-      buyTime = prior.timeTsm
+  const portionsFor = (s: TsmSaleRecord): Portion[] => {
+    if (!opts.splitByPurchase) {
+      const exact = (buysExact.get(key(s.realm, s.itemId)) ?? []).find((b) => b.timeTsm <= s.timeTsm)
+      const prior = exact ?? (buysBase.get(key(s.realm, s.baseId)) ?? []).find((b) => b.timeTsm <= s.timeTsm)
+      return [{ qty: s.quantity, buyPrice: prior?.priceCopper ?? 0, buyTime: prior?.timeTsm }]
     }
+    // FIFO: primero lotes del mismo item exacto, luego otras variantes del mismo item base.
+    const lots = (lotsByBase.get(key(s.realm, s.baseId)) ?? []).filter((l) => l.remaining > 0 && l.timeTsm <= s.timeTsm)
+    const ordered = [...lots.filter((l) => l.itemId === s.itemId), ...lots.filter((l) => l.itemId !== s.itemId)]
+    const portions: Portion[] = []
+    let need = s.quantity
+    for (const lot of ordered) {
+      if (need <= 0) break
+      const take = Math.min(need, lot.remaining)
+      lot.remaining -= take
+      need -= take
+      portions.push({ qty: take, buyPrice: lot.priceCopper, buyTime: lot.timeTsm })
+    }
+    // Unidades sin compra registrada (stock previo, crafteo, etc.): costo 0
+    if (need > 0) portions.push({ qty: need, buyPrice: 0 })
+    return portions
+  }
 
+  // El FIFO debe consumir en orden cronológico; luego se ordena para mostrar.
+  const portionsBySale = salesAsc.map((s) => portionsFor(s))
+
+  const rows: ForeverSaleDto[] = []
+  for (let idx = salesAsc.length - 1; idx >= 0; idx--) {
+    const s = salesAsc[idx]
+    const attr = attribution[idx]
     const netUnit = s.priceCopper
     const grossUnit = cutRate < 1 ? Math.round(netUnit / (1 - cutRate)) : netUnit
-    const ahCut = Math.max(0, grossUnit - netUnit) * qty
-
-    // Depósito perdido del item, repartido entre sus ventas según las unidades vendidas
-    const depositLost = c.soldUnits > 0 ? Math.round((c.lostCopper * qty) / c.soldUnits) : 0
-
-    const postsBeforeSale =
-      c.soldPosts > 0 ? Math.max(1, Math.round((c.failedPosts + c.soldPosts) / c.soldPosts)) : 1
-
+    const soldPosts = s.quantity / s.stackSize
+    const postsBeforeSale = Math.max(1, Math.round(attr.failedPosts + soldPosts))
     const blizzardId = extractBlizzardId(s.itemId)
-    rows.push({
-      id: `forever-${s.realm}-${s.timeTsm}-${rows.length}`,
-      itemId: s.itemId,
-      blizzardId,
-      itemName: blizzardId ? `Item ${blizzardId}` : s.itemId,
-      realm: s.realm,
-      buyer: s.buyer,
-      quantity: qty,
-      buyTimeTs: buyTime,
-      sellTimeTs: s.timeTsm,
-      postsBeforeSale,
-      buyPriceCopper: buyPrice,
-      sellPriceCopper: grossUnit,
-      netReceivedPerUnitCopper: netUnit,
-      ahCutCopper: ahCut,
-      depositLostCopper: depositLost,
-      netProfitCopper: (netUnit - buyPrice) * qty - depositLost
+
+    portionsBySale[idx].forEach((p, partIdx) => {
+      const share = s.quantity > 0 ? p.qty / s.quantity : 1
+      const depositLost = Math.round(attr.lostCopper * share)
+      rows.push({
+        id: `forever-${s.realm}-${s.timeTsm}-${idx}-${partIdx}`,
+        itemId: s.itemId,
+        blizzardId,
+        itemName: blizzardId ? `Item ${blizzardId}` : s.itemId,
+        realm: s.realm,
+        buyer: s.buyer,
+        quantity: p.qty,
+        buyTimeTs: p.buyTime,
+        sellTimeTs: s.timeTsm,
+        postsBeforeSale,
+        buyPriceCopper: p.buyPrice,
+        sellPriceCopper: grossUnit,
+        netReceivedPerUnitCopper: netUnit,
+        receivedCopper: netUnit * p.qty,
+        ahCutCopper: Math.max(0, grossUnit - netUnit) * p.qty,
+        depositLostCopper: depositLost,
+        netProfitCopper: (netUnit - p.buyPrice) * p.qty - depositLost
+      })
     })
   }
 
-  // Depósitos perdidos en items que nunca se vendieron (no tienen fila de venta donde atribuirse)
-  let unsoldDeposit = 0
-  for (const c of counters.values()) {
-    if (c.hasFailed && c.soldUnits === 0) unsoldDeposit += c.lostCopper
-  }
-
   let gross = 0
+  let received = 0
   let cut = 0
   let deposit = 0
   let cost = 0
   let net = 0
   for (const r of rows) {
     gross += r.sellPriceCopper * r.quantity
+    received += r.receivedCopper
     cut += r.ahCutCopper
     deposit += r.depositLostCopper
     cost += r.buyPriceCopper * r.quantity
@@ -325,9 +368,10 @@ export function buildForeverPnl(
 
   return {
     sales: limited,
-    totalSales: rows.length,
+    totalSales: salesAsc.length,
     realms,
     grossRevenueCopper: gross,
+    receivedCopper: received,
     ahCutCopper: cut,
     depositLostCopper: deposit + unsoldDeposit,
     unsoldDepositLostCopper: unsoldDeposit,
@@ -335,8 +379,8 @@ export function buildForeverPnl(
     netProfitCopper: net - unsoldDeposit,
     missingVendorPrices: missing.size,
     assumptions: {
-      ahType: opts.ahType,
-      ahCutPct: AH_RULES[opts.ahType].cutPct,
+      auctionHouse: opts.auctionHouse,
+      ahCutPct: AH_RULES[opts.auctionHouse].cutPct,
       defaultPostHours: posting.defaultPostHours
     }
   }

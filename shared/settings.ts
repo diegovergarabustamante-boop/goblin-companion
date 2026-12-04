@@ -4,6 +4,8 @@
  * (electron/main/settings.ts) como el renderer (src/pages/Settings.tsx)
  * a través del preload.
  */
+import type { ForeverAuctionHouse } from './forever'
+
 export interface CompanionSettings {
   djangoUrl: string
   companionToken: string
@@ -17,6 +19,8 @@ export interface CompanionSettings {
   addonSyncEnabled: boolean
   /** Carpeta SavedVariables de WoW Forever (…\_forever_\WTF\Account\<cuenta>\SavedVariables). Solo para el tab P&L de Forever. */
   foreverSavedVariablesPath: string
+  /** Casa de subastas donde vendes en Forever: define el corte y el depósito del P&L. */
+  foreverAuctionHouse: ForeverAuctionHouse
   localServerPort: number
   firstRunCompleted: boolean
   notificationsEnabled: boolean
@@ -36,6 +40,7 @@ export const DEFAULT_SETTINGS: CompanionSettings = {
   wowAddonsPath: '',
   addonSyncEnabled: true,
   foreverSavedVariablesPath: '',
+  foreverAuctionHouse: 'alliance',
   localServerPort: 8765,
   firstRunCompleted: false,
   notificationsEnabled: true,

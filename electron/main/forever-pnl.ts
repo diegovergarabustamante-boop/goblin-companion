@@ -11,6 +11,7 @@ import {
   parseTsmAccounting
 } from './forever-pnl-core'
 import { parseForeverPostingConfig } from './forever-tsm-config'
+import { WOWHEAD_FOREVER_ENV } from './http-client'
 import { normalizeSavedVariablesPath } from './path-utils'
 
 const TSM_FILE = 'TradeSkillMaster.lua'
@@ -23,7 +24,8 @@ const FETCH_CONCURRENCY = 6
 let vendorCache: Map<number, number> | null = null
 
 function cacheFile(): string {
-  return join(app.getPath('userData'), 'forever-vendor-prices.json')
+  // v2: la v1 se llenó con precios de retail (incorrectos para Forever).
+  return join(app.getPath('userData'), 'forever-vendor-prices-v2.json')
 }
 
 function loadVendorCache(): Map<number, number> {
@@ -63,29 +65,24 @@ export function parseSellPriceCopper(tooltipHtml: string): number | null {
   return total > 0 ? total : null
 }
 
-/** `null` = no se pudo consultar (red); `0` = sin precio de vendor. */
+/**
+ * Precio de vendor según el dataset de WoW Forever de Wowhead (`dataEnv=16`). NO se cae a
+ * retail: los precios del equipo viejo difieren hasta ~35× y falsearían los depósitos.
+ * `null` = no se pudo consultar (red); `0` = sin precio de vendor / item desconocido (404).
+ */
 async function fetchVendorSellCopper(itemId: number): Promise<number | null> {
-  const urls = [
-    `https://nether.wowhead.com/tooltip/item/${itemId}?locale=0`,
-    `https://nether.wowhead.com/tooltip/item/${itemId}?dataEnv=4&locale=0`
-  ]
-  let answered = false
-  for (const url of urls) {
-    try {
-      const resp = await fetch(url, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', Accept: 'application/json' }
-      })
-      if (!resp.ok) continue
-      const body = (await resp.json()) as { tooltip?: string } | null
-      if (!body?.tooltip) continue
-      answered = true
-      const price = parseSellPriceCopper(body.tooltip)
-      if (price !== null) return price
-    } catch {
-      // probar URL alternativa
-    }
+  try {
+    const resp = await fetch(`https://nether.wowhead.com/tooltip/item/${itemId}?dataEnv=${WOWHEAD_FOREVER_ENV}&locale=0`, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', Accept: 'application/json' }
+    })
+    if (resp.status === 404) return 0
+    if (!resp.ok) return null
+    const body = (await resp.json()) as { tooltip?: string } | null
+    if (!body?.tooltip) return null
+    return parseSellPriceCopper(body.tooltip) ?? 0
+  } catch {
+    return null
   }
-  return answered ? 0 : null
 }
 
 async function ensureVendorPrices(ids: number[]): Promise<Map<number, number>> {
@@ -118,8 +115,9 @@ async function ensureVendorPrices(ids: number[]): Promise<Map<number, number>> {
 // ─── Entrada principal ───────────────────────────────────────────────────────
 
 export async function getForeverPnl(
-  settings: Pick<CompanionSettings, 'foreverSavedVariablesPath'>,
-  limit = 100
+  settings: Pick<CompanionSettings, 'foreverSavedVariablesPath' | 'foreverAuctionHouse'>,
+  limit = 100,
+  splitByPurchase = false
 ): Promise<ForeverPnlResponse> {
   const folder = normalizeSavedVariablesPath(settings.foreverSavedVariablesPath ?? '')
   if (!folder) {
@@ -140,7 +138,11 @@ export async function getForeverPnl(
 
     // La duración de posteo sale de las operaciones de Auctioning que ya tienes en TSM.
     const posting = parseForeverPostingConfig(content)
-    const result = buildForeverPnl(parsed, vendorPrices, posting, { ahType: 'faction', limit })
+    const result = buildForeverPnl(parsed, vendorPrices, posting, {
+      auctionHouse: settings.foreverAuctionHouse ?? 'alliance',
+      splitByPurchase,
+      limit
+    })
 
     return {
       ok: true,

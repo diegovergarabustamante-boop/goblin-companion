@@ -66,17 +66,22 @@ interface ItemMeta {
   name?: string
 }
 
-const itemMetaCache: Record<number, ItemMeta> = {}
+const retailMetaCache: Record<number, ItemMeta> = {}
+const foreverMetaCache: Record<number, ItemMeta> = {}
 
 export function WowItemLinkCell({
   blizzardId,
   itemName,
-  quantity
+  quantity,
+  source = 'retail'
 }: {
   blizzardId: number | null
   itemName: string
   quantity: number
+  /** 'forever' resuelve nombre/icono con el dataset de WoW Forever de Wowhead. */
+  source?: 'retail' | 'forever'
 }) {
+  const itemMetaCache = source === 'forever' ? foreverMetaCache : retailMetaCache
   const [meta, setMeta] = useState<ItemMeta | null>(
     blizzardId && itemMetaCache[blizzardId] ? itemMetaCache[blizzardId] : null
   )
@@ -86,7 +91,7 @@ export function WowItemLinkCell({
     let active = true
 
     if (window.goblin?.getItemTooltip) {
-      window.goblin.getItemTooltip(blizzardId).then((res) => {
+      window.goblin.getItemTooltip(blizzardId, source).then((res) => {
         if (active && res) {
           const itemMeta: ItemMeta = {
             quality: typeof res.quality === 'number' ? res.quality : 2,
@@ -108,11 +113,15 @@ export function WowItemLinkCell({
     return () => {
       active = false
     }
-  }, [blizzardId])
+  }, [blizzardId, source])
 
   const qualityColor = meta ? (WOW_QUALITY_COLORS[meta.quality] || '#1eff00') : '#1eff00'
   const iconUrl = meta?.iconUrl || './images/goblin_assets/icon_inventory.png'
-  const wowUrl = blizzardId ? `https://www.wowhead.com/item=${blizzardId}` : null
+  const wowUrl = blizzardId
+    ? source === 'forever'
+      ? `https://www.wowhead.com/forever/item=${blizzardId}`
+      : `https://www.wowhead.com/item=${blizzardId}`
+    : null
 
   const isGenericName = /^Item\s+\d+$/i.test(itemName) || /^i:\d+/i.test(itemName) || itemName === String(blizzardId)
   const displayName = (isGenericName && meta?.name) ? meta.name : (meta?.name || itemName)
@@ -137,7 +146,7 @@ export function WowItemLinkCell({
         {wowUrl && blizzardId ? (
           <a
             href={wowUrl}
-            data-wowhead={`item=${blizzardId}`}
+            data-wowhead={source === 'forever' ? `item=${blizzardId}&domain=forever` : `item=${blizzardId}`}
             className={`q q${meta?.quality ?? 2}`}
             onClick={(e) => {
               e.preventDefault()

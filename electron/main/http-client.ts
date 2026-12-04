@@ -612,16 +612,27 @@ export interface ItemTooltipDto {
 }
 
 const itemTooltipCache = new Map<number, ItemTooltipDto>()
+const foreverTooltipCache = new Map<number, ItemTooltipDto>()
 
-export async function fetchItemTooltip(blizzardId: number): Promise<ItemTooltipDto | null> {
-  if (itemTooltipCache.has(blizzardId)) {
-    return itemTooltipCache.get(blizzardId)!
+/** Wowhead sirve los items de WoW Forever (p. ej. 249274 "Stranglevine") solo con este dataEnv. */
+export const WOWHEAD_FOREVER_ENV = 16
+
+export async function fetchItemTooltip(
+  blizzardId: number,
+  source: 'retail' | 'forever' = 'retail'
+): Promise<ItemTooltipDto | null> {
+  const cache = source === 'forever' ? foreverTooltipCache : itemTooltipCache
+  if (cache.has(blizzardId)) {
+    return cache.get(blizzardId)!
   }
 
-  const urls = [
-    `https://nether.wowhead.com/tooltip/item/${blizzardId}?locale=0`,
-    `https://nether.wowhead.com/tooltip/item/${blizzardId}?dataEnv=4&locale=0`
-  ]
+  const urls =
+    source === 'forever'
+      ? [`https://nether.wowhead.com/tooltip/item/${blizzardId}?dataEnv=${WOWHEAD_FOREVER_ENV}&locale=0`]
+      : [
+          `https://nether.wowhead.com/tooltip/item/${blizzardId}?locale=0`,
+          `https://nether.wowhead.com/tooltip/item/${blizzardId}?dataEnv=4&locale=0`
+        ]
 
   for (const url of urls) {
     try {
@@ -661,7 +672,7 @@ export async function fetchItemTooltip(blizzardId: number): Promise<ItemTooltipD
       }
 
       if (result.iconUrl || typeof body.quality === 'number') {
-        itemTooltipCache.set(blizzardId, result)
+        cache.set(blizzardId, result)
         return result
       }
     } catch {

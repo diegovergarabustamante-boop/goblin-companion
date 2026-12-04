@@ -304,8 +304,12 @@ function registerIpcHandlers(): void {
     const res = await fetchRecentSales(getSettings(), limit)
     return attachClaimedBatch(res)
   })
-  ipcMain.handle(IpcChannel.GetForeverPnl, (_event, limit?: number) => getForeverPnl(getSettings(), limit))
-  ipcMain.handle(IpcChannel.GetItemTooltip, (_event, blizzardId: number) => fetchItemTooltip(blizzardId))
+  ipcMain.handle(IpcChannel.GetForeverPnl, (_event, limit?: number, splitByPurchase?: boolean) =>
+    getForeverPnl(getSettings(), limit, Boolean(splitByPurchase))
+  )
+  ipcMain.handle(IpcChannel.GetItemTooltip, (_event, blizzardId: number, source?: 'retail' | 'forever') =>
+    fetchItemTooltip(blizzardId, source)
+  )
   ipcMain.handle(IpcChannel.GetUpdateStatus, () => updateManager.getStatus())
   ipcMain.handle(IpcChannel.CheckUpdate, () => updateManager.checkForUpdates())
   ipcMain.handle(IpcChannel.OpenReleaseUrl, (_event, url?: string) => updateManager.openReleaseUrl(url))
