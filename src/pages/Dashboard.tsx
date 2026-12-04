@@ -1,13 +1,16 @@
 import { useEffect, useState, type JSX } from 'react'
 
+import type { AppTab } from '../../shared/ipc'
 import type { AddonSyncStatus, CompanionStatusSnapshot } from '../../shared/settings'
+import { ForeverPnLTable } from '../components/ForeverPnLTable'
 import { PnLSalesTable } from '../components/PnLSalesTable'
 
 interface DashboardProps {
   status: CompanionStatusSnapshot | null
+  onNavigate?: (tab: AppTab) => void
 }
 
-type SubTab = 'overview' | 'pnl'
+type SubTab = 'overview' | 'pnl' | 'forever'
 
 function formatWhen(iso: string | null | undefined): string {
   if (!iso) return '—'
@@ -23,7 +26,7 @@ function getLatestSyncTime(invAt?: string | null, accAt?: string | null): string
   return formatWhen(invTime >= accTime ? invAt : accAt)
 }
 
-function Dashboard({ status }: DashboardProps): JSX.Element {
+function Dashboard({ status, onNavigate }: DashboardProps): JSX.Element {
   const [subTab, setSubTab] = useState<SubTab>('overview')
   const [busy, setBusy] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -127,6 +130,23 @@ function Dashboard({ status }: DashboardProps): JSX.Element {
           <img src="./images/goblin_assets/coin_badge_1.png" alt="" />
           <span>P&L Analytics</span>
         </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('forever')}
+          className="btn"
+          title="Profit & loss from your WoW Forever TSM data (separate from retail)"
+          style={{
+            background:
+              subTab === 'forever'
+                ? 'linear-gradient(135deg, rgba(14, 116, 144, 0.85) 0%, rgba(8, 47, 73, 0.98) 100%)'
+                : 'rgba(12, 8, 3, 0.6)',
+            borderColor: subTab === 'forever' ? '#22d3ee' : 'rgba(251, 191, 36, 0.2)',
+            color: subTab === 'forever' ? '#67e8f9' : '#94a3b8'
+          }}
+        >
+          <img src="./images/goblin_assets/coin_badge_1.png" alt="" />
+          <span>WoW Forever P&L</span>
+        </button>
       </nav>
 
       {subTab === 'overview' ? (
@@ -227,6 +247,8 @@ function Dashboard({ status }: DashboardProps): JSX.Element {
             The cart does not auto-fill: configure chars/warbank/guilds in Decoder and use Apply, or “Load from Companion” in Cart/Arbitrage.
           </p>
         </>
+      ) : subTab === 'forever' ? (
+        <ForeverPnLTable onOpenSettings={() => onNavigate?.('settings')} />
       ) : (
         <PnLSalesTable />
       )}

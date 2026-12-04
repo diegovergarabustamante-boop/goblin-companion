@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import type { RecentSaleItemDto } from '../../electron/main/http-client'
 
 // ─── Local Timezone Formatter ───────────────────────────────────────────
-function formatLocalDateTime(ts?: number, fallbackStr?: string): string {
+export function formatLocalDateTime(ts?: number, fallbackStr?: string): string {
   if (ts && ts > 0) {
     const dt = new Date(ts * 1000)
     if (!isNaN(dt.getTime())) {
@@ -68,7 +68,7 @@ interface ItemMeta {
 
 const itemMetaCache: Record<number, ItemMeta> = {}
 
-function WowItemLinkCell({
+export function WowItemLinkCell({
   blizzardId,
   itemName,
   quantity
@@ -195,7 +195,7 @@ const STORAGE_KEY = 'goblin_pnl_columns_config'
 const CARDS_STORAGE_KEY = 'goblin_pnl_cards_config'
 const SORT_LATEST_KEY = 'goblin_pnl_sort_latest'
 
-function mergeSavedConfig<T extends { id: string }>(raw: string | null, defaults: T[]): T[] {
+export function mergeSavedConfig<T extends { id: string }>(raw: string | null, defaults: T[]): T[] {
   if (!raw) return defaults
   const parsed = JSON.parse(raw) as T[]
   if (!Array.isArray(parsed) || parsed.length === 0) return defaults
@@ -253,7 +253,7 @@ function saleTime(s: RecentSaleItemDto): number {
   return Number.isNaN(parsed) ? 0 : Math.floor(parsed / 1000)
 }
 
-function SettingsPopover<T extends { id: string; label: string; visible: boolean }>({
+export function SettingsPopover<T extends { id: string; label: string; visible: boolean }>({
   buttonLabel,
   title,
   items,
@@ -417,7 +417,7 @@ function SettingsPopover<T extends { id: string; label: string; visible: boolean
 }
 
 // ─── Deterministic Distinct Color Generator ─────────────────────────────────
-function stringToColor(str?: string): string {
+export function stringToColor(str?: string): string {
   if (!str) return '#94a3b8'
   let hash = 0
   for (let i = 0; i < str.length; i++) {
@@ -429,7 +429,7 @@ function stringToColor(str?: string): string {
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-function refreshWowhead() {
+export function refreshWowhead() {
   const wh = window as unknown as { $WowheadPower?: { refreshLinks?: () => void } }
   wh.$WowheadPower?.refreshLinks?.()
 }

@@ -19,6 +19,7 @@ export const IpcChannel = {
   PreviewTsmWrite: 'tsm:preview-write',
   ConfirmTsmWrite: 'tsm:confirm-write',
   GetRecentSales: 'sales:get-recent',
+  GetForeverPnl: 'forever:get-pnl',
   GetItemTooltip: 'item:get-tooltip',
   GetAddonStatus: 'addon:get-status',
   AddonStatusChanged: 'addon:status-changed',

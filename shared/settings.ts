@@ -15,6 +15,8 @@ export interface CompanionSettings {
   wowAddonsPath: string
   /** Escribir la buy list por reino al addon in-game (GoblinCompanion_Data). */
   addonSyncEnabled: boolean
+  /** Carpeta SavedVariables de WoW Forever (…\_forever_\WTF\Account\<cuenta>\SavedVariables). Solo para el tab P&L de Forever. */
+  foreverSavedVariablesPath: string
   localServerPort: number
   firstRunCompleted: boolean
   notificationsEnabled: boolean
@@ -33,6 +35,7 @@ export const DEFAULT_SETTINGS: CompanionSettings = {
   wowSavedVariablesPath: '',
   wowAddonsPath: '',
   addonSyncEnabled: true,
+  foreverSavedVariablesPath: '',
   localServerPort: 8765,
   firstRunCompleted: false,
   notificationsEnabled: true,

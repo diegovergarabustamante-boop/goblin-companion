@@ -25,6 +25,7 @@ import {
 import { startConnectionMonitor, stopConnectionMonitor } from './connection-monitor'
 import { attachClaimedBatch, primeClaimedSalesBaseline, refreshClaimedSalesBatch } from './claimed-sales'
 import { executeTsmWrite, fetchItemTooltip, fetchRecentSales, loginDjango, pingDjango, previewTsmWrite } from './http-client'
+import { getForeverPnl } from './forever-pnl'
 import { loadDotEnv } from './load-env'
 import { startLocalServer, stopLocalServer } from './local-server'
 import { notify } from './notifications'
@@ -303,6 +304,7 @@ function registerIpcHandlers(): void {
     const res = await fetchRecentSales(getSettings(), limit)
     return attachClaimedBatch(res)
   })
+  ipcMain.handle(IpcChannel.GetForeverPnl, (_event, limit?: number) => getForeverPnl(getSettings(), limit))
   ipcMain.handle(IpcChannel.GetItemTooltip, (_event, blizzardId: number) => fetchItemTooltip(blizzardId))
   ipcMain.handle(IpcChannel.GetUpdateStatus, () => updateManager.getStatus())
   ipcMain.handle(IpcChannel.CheckUpdate, () => updateManager.checkForUpdates())

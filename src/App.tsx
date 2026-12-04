@@ -182,7 +182,7 @@ function App(): JSX.Element {
       </nav>
 
       <main className="tab-content">
-        {activeTab === 'dashboard' && <Dashboard status={status} />}
+        {activeTab === 'dashboard' && <Dashboard status={status} onNavigate={setActiveTab} />}
         {activeTab === 'activity-log' && <ActivityLog />}
         {activeTab === 'backups' && <Backups />}
         {activeTab === 'settings' && <Settings onLogout={() => setSettings((s) => s ? { ...s, companionToken: '', username: '' } : s)} />}

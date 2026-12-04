@@ -1008,3 +1008,193 @@ a[data-wowhead] {
 a[data-wowhead]:hover {
   filter: brightness(1.25);
 }
+
+/* ====================== WOW FOREVER P&L (celeste degradado) ====================== */
+.forever-hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 18px 22px;
+  border-radius: 12px;
+  background:
+    radial-gradient(120% 160% at 0% 0%, rgba(34, 211, 238, 0.28) 0%, rgba(34, 211, 238, 0) 55%),
+    linear-gradient(135deg, rgba(14, 116, 144, 0.55) 0%, rgba(8, 47, 73, 0.85) 55%, rgba(12, 23, 48, 0.95) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 10px 28px rgba(8, 47, 73, 0.55), inset 0 1px 0 rgba(186, 230, 253, 0.12);
+}
+
+.forever-hero__title {
+  font-family: var(--font-header);
+  font-size: 1.35em;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  background: linear-gradient(90deg, #e0f2fe 0%, #7dd3fc 40%, #22d3ee 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.forever-hero__sub {
+  margin-top: 4px;
+  font-size: 0.84em;
+  color: #bae6fd;
+  opacity: 0.85;
+}
+
+.forever-hero__meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-size: 0.76em;
+  color: #7dd3fc;
+}
+
+.forever-panel {
+  background: linear-gradient(180deg, rgba(14, 116, 144, 0.22) 0%, rgba(8, 47, 73, 0.38) 45%, rgba(10, 18, 36, 0.7) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.forever-card {
+  box-shadow: 0 6px 18px rgba(8, 47, 73, 0.4), inset 0 1px 0 rgba(186, 230, 253, 0.08);
+}
+
+.forever-empty {
+  padding: 24px;
+  text-align: center;
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.forever-note {
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-size: 0.84em;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.forever-footnote {
+  margin: 14px 2px 0;
+  font-size: 0.76em;
+  line-height: 1.5;
+  color: #7dd3fc;
+  opacity: 0.8;
+}
+
+.forever-input {
+  border-color: rgba(56, 189, 248, 0.4) !important;
+}
+
+.forever-input:focus {
+  border-color: #22d3ee !important;
+  box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.25);
+}
+
+.forever-select {
+  padding: 8px 10px;
+  font-size: 0.85em;
+  color: #e0f2fe;
+  background: rgba(8, 47, 73, 0.7);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.forever-table-wrap {
+  overflow-x: auto;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  box-shadow: inset 0 0 0 1px rgba(186, 230, 253, 0.04);
+}
+
+.forever-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: 0.88em;
+}
+
+.forever-th {
+  padding: 12px 8px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-header, sans-serif);
+  letter-spacing: 0.04em;
+  color: #e0f2fe;
+  background: linear-gradient(90deg, rgba(3, 105, 161, 0.85) 0%, rgba(14, 165, 233, 0.6) 50%, rgba(34, 211, 238, 0.45) 100%);
+  border-right: 1px solid rgba(186, 230, 253, 0.25);
+  border-bottom: 1px solid rgba(125, 211, 252, 0.5);
+}
+
+.forever-th--last {
+  border-right: none;
+}
+
+.forever-table tbody tr {
+  background: rgba(8, 25, 48, 0.55);
+  transition: background 0.15s ease;
+}
+
+.forever-table tbody tr:nth-child(even) {
+  background: rgba(12, 42, 74, 0.6);
+}
+
+.forever-table tbody tr:hover td {
+  background: rgba(34, 211, 238, 0.12);
+}
+
+.forever-cell {
+  padding: 10px 8px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-right: 1px solid rgba(125, 211, 252, 0.12);
+  border-bottom: 1px solid rgba(125, 211, 252, 0.08);
+}
+
+.forever-cell--last {
+  border-right: none;
+}
+
+.forever-cell-net--gain {
+  background: rgba(74, 222, 128, 0.14);
+  color: #4ade80;
+}
+
+.forever-cell-net--loss {
+  background: rgba(248, 113, 113, 0.16);
+  color: #f87171;
+}
+
+.forever-table tbody tr:hover td.forever-cell-net--gain {
+  background: rgba(74, 222, 128, 0.24);
+}
+
+.forever-table tbody tr:hover td.forever-cell-net--loss {
+  background: rgba(248, 113, 113, 0.26);
+}
+
+.forever-pill {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 0.82em;
+  font-weight: 700;
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.15);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.forever-pill--warn {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.15);
+  border-color: rgba(245, 158, 11, 0.35);
+}

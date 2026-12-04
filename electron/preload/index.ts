@@ -90,6 +90,9 @@ const goblinApi = {
   getRecentSales: (limit = 100): Promise<import('../main/http-client').RecentSalesResponseDto> =>
     ipcRenderer.invoke(IpcChannel.GetRecentSales, limit),
 
+  getForeverPnl: (limit = 100): Promise<import('../../shared/forever').ForeverPnlResponse> =>
+    ipcRenderer.invoke(IpcChannel.GetForeverPnl, limit),
+
   getItemTooltip: (blizzardId: number): Promise<import('../main/http-client').ItemTooltipDto | null> =>
     ipcRenderer.invoke(IpcChannel.GetItemTooltip, blizzardId),
 

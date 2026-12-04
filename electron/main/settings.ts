@@ -43,6 +43,9 @@ export function updateSettings(patch: Partial<CompanionSettings>): CompanionSett
   if (typeof next.wowSavedVariablesPath === 'string') {
     next.wowSavedVariablesPath = normalizeSavedVariablesPath(next.wowSavedVariablesPath)
   }
+  if (typeof next.foreverSavedVariablesPath === 'string') {
+    next.foreverSavedVariablesPath = normalizeSavedVariablesPath(next.foreverSavedVariablesPath)
+  }
   store.set(next)
   return getSettings()
 }

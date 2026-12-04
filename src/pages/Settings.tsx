@@ -265,6 +265,29 @@ function Settings({ onLogout }: SettingsProps): JSX.Element {
         </div>
       </section>
 
+      {/* SECCIÓN 2a: WOW FOREVER (solo P&L, no se sincroniza con Django) */}
+      <section className="glass-panel" style={{ borderColor: 'rgba(34, 211, 238, 0.35)' }}>
+        <h2>
+          <img src="./images/goblin_assets/TSM.png" alt="" />
+          <span style={{ color: '#67e8f9' }}>WoW Forever (P&amp;L only)</span>
+        </h2>
+        <p style={{ margin: '0 0 10px', fontSize: '0.82em', color: '#94a3b8' }}>
+          Only feeds the <strong>WoW Forever P&amp;L</strong> tab. Nothing from this folder is synced to the web or watched.
+        </p>
+        <label className="field">
+          <span>Forever SavedVariables Folder (not the .lua file)</span>
+          <input
+            type="text"
+            value={settings.foreverSavedVariablesPath}
+            onChange={(event) => patch({ foreverSavedVariablesPath: event.target.value })}
+            placeholder="D:\World of Warcraft\_forever_\WTF\Account\<account>\SavedVariables"
+          />
+        </label>
+        <p style={{ margin: '10px 0 0', fontSize: '0.8em', color: '#94a3b8' }}>
+          That's all you need to set. AH cut and deposits are calculated automatically from your TSM data (sale prices, expired/cancelled posts, vendor prices and your Auctioning operations&apos; post duration).
+        </p>
+      </section>
+
       {/* SECCIÓN 2b: ADDON IN-GAME (BUY LIST POR REINO) */}
       <section className="glass-panel">
         <h2>
