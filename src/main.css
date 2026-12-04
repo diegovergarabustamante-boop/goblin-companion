@@ -1198,3 +1198,15 @@ a[data-wowhead]:hover {
   background: rgba(245, 158, 11, 0.15);
   border-color: rgba(245, 158, 11, 0.35);
 }
+.forever-fixed-tip {
+  position: fixed;
+  transform: translateX(-50%);
+  z-index: 100001;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(8, 20, 32, 0.97);
+  border: 1px solid rgba(56, 189, 248, 0.6);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.75);
+  text-align: center;
+  pointer-events: none;
+}

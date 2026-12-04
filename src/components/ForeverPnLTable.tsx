@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 import type { ForeverPnlResponse, ForeverSaleDto } from '../../shared/forever'
 import {
@@ -83,8 +84,29 @@ const COLUMNS_KEY = 'goblin_forever_pnl_columns'
 const CARDS_KEY = 'goblin_forever_pnl_cards'
 const LIMIT_KEY = 'goblin_forever_pnl_limit'
 const SPLIT_KEY = 'goblin_forever_pnl_split'
+const PRICE_MODE_KEY = 'goblin_forever_pnl_price_mode'
+const BOUGHT_ONLY_KEY = 'goblin_forever_pnl_bought_only'
 
 const AH_LABELS = { alliance: 'Alliance', blackwater: 'Blackwater (neutral)', horde: 'Horde' } as const
+
+function loadFlag(key: string, fallback = false): boolean {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw === null ? fallback : raw === 'true'
+  } catch {
+    return fallback
+  }
+}
+
+function saveFlag(key: string, value: boolean): void {
+  try {
+    localStorage.setItem(key, String(value))
+  } catch {
+    // ignore
+  }
+}
+
+type PriceMode = 'unit' | 'total'
 
 function loadSplit(): boolean {
   try {
@@ -142,6 +164,78 @@ function Dash(): React.JSX.Element {
   return <span style={{ color: '#64748b', fontStyle: 'italic', fontWeight: 400 }}>—</span>
 }
 
+// Tooltip con posición fija: el contenedor de la tabla tiene overflow, así que uno absoluto se recortaría.
+function BuyPriceCell({ sale, mode }: { sale: ForeverSaleDto; mode: PriceMode }): React.JSX.Element {
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
+  if (sale.buyPriceCopper <= 0) {
+    return (
+      <span title="No earlier purchase recorded for this item (cost counted as 0)">
+        <Dash />
+      </span>
+    )
+  }
+  const unit = sale.buyPriceCopper
+  const total = sale.buyPriceCopper * sale.quantity
+  const shown = mode === 'unit' ? unit : total
+  const other = mode === 'unit' ? total : unit
+  return (
+    <span
+      style={{ display: 'inline-block', cursor: 'help' }}
+      onMouseEnter={(e) => {
+        const r = e.currentTarget.getBoundingClientRect()
+        setPos({ x: r.left + r.width / 2, y: r.bottom + 8 })
+      }}
+      onMouseLeave={() => setPos(null)}
+    >
+      <CoinBadge copper={shown} fontSize="1em" />
+      {pos
+        ? createPortal(
+            <div className="forever-fixed-tip" style={{ left: pos.x, top: pos.y }} role="tooltip">
+              <div style={mutedLabel}>{mode === 'unit' ? `Total (× ${sale.quantity})` : 'Per unit'}</div>
+              <CoinBadge copper={other} fontSize="1em" />
+            </div>,
+            document.body
+          )
+        : null}
+    </span>
+  )
+}
+
+function ToggleButton({
+  active,
+  onClick,
+  label,
+  tip
+}: {
+  active: boolean
+  onClick: () => void
+  label: string
+  tip: string
+}): React.JSX.Element {
+  return (
+    <div className="pnl-latest-wrap">
+      <button
+        type="button"
+        className="btn btn--secondary"
+        onClick={onClick}
+        style={{
+          padding: '8px 12px',
+          fontSize: '0.85em',
+          whiteSpace: 'nowrap',
+          borderColor: active ? '#22d3ee' : undefined,
+          background: active ? 'rgba(34,211,238,0.15)' : undefined,
+          color: active ? '#67e8f9' : undefined
+        }}
+      >
+        {label}
+      </button>
+      <div className="pnl-latest-tooltip" role="tooltip" style={{ right: 'auto', left: 0 }}>
+        {tip}
+      </div>
+    </div>
+  )
+}
+
 // ─── Main component ──────────────────────────────────────────────────────────
 export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => void }): React.JSX.Element {
   const [data, setData] = useState<ForeverPnlResponse | null>(null)
@@ -149,6 +243,8 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
   const [search, setSearch] = useState('')
   const [limit, setLimit] = useState(loadLimit)
   const [split, setSplit] = useState(loadSplit)
+  const [priceMode, setPriceMode] = useState<PriceMode>(() => (loadFlag(PRICE_MODE_KEY) ? 'total' : 'unit'))
+  const [boughtOnly, setBoughtOnly] = useState(() => loadFlag(BOUGHT_ONLY_KEY))
 
   const [columns, setColumns] = useState<ColumnDef[]>(loadColumns)
   const [cards, setCards] = useState<CardDef[]>(loadCards)
@@ -168,9 +264,23 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
     }
   }, [])
 
+  // Con "solo comprados" pedimos todo el historial y recortamos aquí, para que el límite cuente solo filas comprables.
+  const fetchLimit = boughtOnly ? 0 : limit
   useEffect(() => {
-    void load(limit, split)
-  }, [load, limit, split])
+    void load(fetchLimit, split)
+  }, [load, fetchLimit, split])
+
+  const togglePriceMode = (): void => {
+    const next: PriceMode = priceMode === 'unit' ? 'total' : 'unit'
+    setPriceMode(next)
+    saveFlag(PRICE_MODE_KEY, next === 'total')
+  }
+
+  const toggleBoughtOnly = (): void => {
+    const next = !boughtOnly
+    setBoughtOnly(next)
+    saveFlag(BOUGHT_ONLY_KEY, next)
+  }
 
   const toggleSplit = (): void => {
     const next = !split
@@ -210,15 +320,18 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
   const sales: ForeverSaleDto[] = useMemo(() => data?.sales ?? [], [data])
   const filtered = useMemo(() => {
     const q = search.toLowerCase().trim()
-    if (!q) return sales
-    return sales.filter(
-      (s) =>
-        s.itemName.toLowerCase().includes(q) ||
-        s.buyer.toLowerCase().includes(q) ||
-        s.realm.toLowerCase().includes(q) ||
-        s.itemId.toLowerCase().includes(q)
-    )
-  }, [sales, search])
+    let list = boughtOnly ? sales.filter((s) => s.buyPriceCopper > 0 || (s.buyTimeTs ?? 0) > 0) : sales
+    if (q) {
+      list = list.filter(
+        (s) =>
+          s.itemName.toLowerCase().includes(q) ||
+          s.buyer.toLowerCase().includes(q) ||
+          s.realm.toLowerCase().includes(q) ||
+          s.itemId.toLowerCase().includes(q)
+      )
+    }
+    return boughtOnly && limit > 0 ? list.slice(0, limit) : list
+  }, [sales, search, boughtOnly, limit])
 
   useEffect(() => {
     if (filtered.length > 0) setTimeout(refreshWowhead, 250)
@@ -288,13 +401,7 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
       case 'buyPrice':
         return (
           <td key={col} className={cls} style={{ overflow: 'visible' }}>
-            {sale.buyPriceCopper > 0 ? (
-              <CoinBadge copper={sale.buyPriceCopper} fontSize="1em" />
-            ) : (
-              <span title="No earlier purchase recorded for this item (cost counted as 0)">
-                <Dash />
-              </span>
-            )}
+            <BuyPriceCell sale={sale} mode={priceMode} />
           </td>
         )
       case 'sellPrice':
@@ -305,13 +412,13 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
         )
       case 'ahCut':
         return (
-          <td key={col} className={cls} style={{ overflow: 'visible', background: 'rgba(56,189,248,0.07)' }}>
+          <td key={col} className={cls} style={{ overflow: 'visible', background: 'rgba(248,113,113,0.06)' }}>
             {sale.ahCutCopper > 0 ? <CoinBadge copper={-sale.ahCutCopper} fontSize="1em" /> : <Dash />}
           </td>
         )
       case 'received':
         return (
-          <td key={col} className={cls} style={{ overflow: 'visible' }}>
+          <td key={col} className={`${cls} forever-cell-net--gain`} style={{ overflow: 'visible' }}>
             <CoinBadge copper={sale.receivedCopper} fontSize="1em" />
           </td>
         )
@@ -539,7 +646,7 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
 
           <section className="glass-panel forever-panel" style={{ padding: 20 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginBottom: 16, flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 280, maxWidth: 540 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 280, maxWidth: 820 }}>
                 <input
                   type="text"
                   className="input forever-input"
@@ -565,6 +672,18 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
                   }}
                   onReset={() => updateColumns(DEFAULT_COLUMNS)}
                   onClose={() => setShowColMenu(false)}
+                />
+                <ToggleButton
+                  active={priceMode === 'total'}
+                  onClick={togglePriceMode}
+                  label={priceMode === 'unit' ? 'Price: per unit' : 'Price: total'}
+                  tip="Switches Buy Price between the price per unit and the total for the units sold. Hover any Buy Price to see the other one."
+                />
+                <ToggleButton
+                  active={boughtOnly}
+                  onClick={toggleBoughtOnly}
+                  label={boughtOnly ? '● Bought only' : '○ Bought only'}
+                  tip="Only show sales of items you bought at the auction house first. Hides farmed or crafted items that have no purchase record."
                 />
               </div>
 
@@ -604,7 +723,7 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
                     </option>
                   ))}
                 </select>
-                <button type="button" className="btn btn--secondary" onClick={() => void load(limit, split)} disabled={loading} style={{ padding: '8px 14px', fontSize: '0.85em' }}>
+                <button type="button" className="btn btn--secondary" onClick={() => void load(fetchLimit, split)} disabled={loading} style={{ padding: '8px 14px', fontSize: '0.85em' }}>
                   <img src="./images/goblin_assets/sync.png" alt="" style={{ width: 16, height: 16, animation: loading ? 'spin 1s linear infinite' : 'none' }} />
                   <span>Refresh</span>
                 </button>
@@ -627,9 +746,9 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
                           key={c.id}
                           style={{ width: colWidth(c) }}
                           className={i === visibleCols.length - 1 ? 'forever-th forever-th--last' : 'forever-th'}
-                          title={c.hint ?? c.label}
+                          title={c.id === 'buyPrice' ? (priceMode === 'unit' ? 'Per unit' : 'Total for the units sold') : (c.hint ?? c.label)}
                         >
-                          {c.label}
+                          {c.id === 'buyPrice' ? `${c.label} (${priceMode === 'unit' ? 'unit' : 'total'})` : c.label}
                         </th>
                       ))}
                     </tr>
