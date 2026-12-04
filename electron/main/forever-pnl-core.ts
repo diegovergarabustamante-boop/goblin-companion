@@ -67,6 +67,8 @@ export interface ForeverCoreOptions {
   auctionHouse: ForeverAuctionHouse
   /** Separa cada venta en una fila por compra de origen (costo FIFO) en vez de una sola fila. */
   splitByPurchase: boolean
+  /** Solo flips: ignora las unidades sin compra registrada (farmeadas/crafteadas) en filas y totales. */
+  flipsOnly?: boolean
   /** Máximo de filas devueltas; 0 o negativo = todas. Los totales siempre cubren todo el historial. */
   limit: number
 }
@@ -228,6 +230,7 @@ export function buildForeverPnl(
   // 20 para re-postear 27 juntos). Si no hay venta posterior, es depósito perdido sin vender.
   const attribution: SaleAttribution[] = salesAsc.map(() => ({ failedPosts: 0, lostCopper: 0 }))
   const missing = new Set<number>()
+  const boughtBases = new Set(parsed.buys.map((b) => key(b.realm, b.baseId)))
   let unsoldDeposit = 0
   for (const f of [...parsed.expired, ...parsed.cancelled]) {
     const posts = Math.max(1, Math.round(f.quantity / f.stackSize))
@@ -254,7 +257,8 @@ export function buildForeverPnl(
     if (target < 0) target = firstAfter
 
     if (target < 0) {
-      unsoldDeposit += lost
+      // En modo flips solo cuentan los depósitos de items que alguna vez compraste.
+      if (!opts.flipsOnly || boughtBases.has(key(f.realm, baseItemId(f.itemId)))) unsoldDeposit += lost
     } else {
       attribution[target].failedPosts += posts
       attribution[target].lostCopper += lost
@@ -262,23 +266,13 @@ export function buildForeverPnl(
   }
 
   // ─── Costo de compra ───────────────────────────────────────────────────────
-  // Modo normal: última compra anterior a la venta (igual que el P&L de retail).
-  const buysExact = new Map<string, TsmBuyRecord[]>()
-  const buysBase = new Map<string, TsmBuyRecord[]>()
-  // Modo por compra (FIFO): lotes por (reino, item base), consumidos en orden cronológico.
+  // Lotes de compra FIFO por (reino, item base), consumidos en orden cronológico: cada unidad comprada se usa una sola vez.
   const lotsByBase = new Map<string, PurchaseLot[]>()
   for (const b of parsed.buys) {
-    const ke = key(b.realm, b.itemId)
     const kb = key(b.realm, b.baseId)
-    if (!buysExact.has(ke)) buysExact.set(ke, [])
-    buysExact.get(ke)!.push(b)
-    if (!buysBase.has(kb)) buysBase.set(kb, [])
-    buysBase.get(kb)!.push(b)
     if (!lotsByBase.has(kb)) lotsByBase.set(kb, [])
     lotsByBase.get(kb)!.push({ itemId: b.itemId, timeTsm: b.timeTsm, priceCopper: b.priceCopper, remaining: b.quantity })
   }
-  for (const list of buysExact.values()) list.sort((a, b) => b.timeTsm - a.timeTsm)
-  for (const list of buysBase.values()) list.sort((a, b) => b.timeTsm - a.timeTsm)
   for (const list of lotsByBase.values()) list.sort((a, b) => a.timeTsm - b.timeTsm)
 
   interface Portion {
@@ -288,12 +282,8 @@ export function buildForeverPnl(
   }
 
   const portionsFor = (s: TsmSaleRecord): Portion[] => {
-    if (!opts.splitByPurchase) {
-      const exact = (buysExact.get(key(s.realm, s.itemId)) ?? []).find((b) => b.timeTsm <= s.timeTsm)
-      const prior = exact ?? (buysBase.get(key(s.realm, s.baseId)) ?? []).find((b) => b.timeTsm <= s.timeTsm)
-      return [{ qty: s.quantity, buyPrice: prior?.priceCopper ?? 0, buyTime: prior?.timeTsm }]
-    }
-    // FIFO: primero lotes del mismo item exacto, luego otras variantes del mismo item base.
+    // FIFO: cada unidad comprada se asigna a UNA sola unidad vendida (la compra más antigua
+    // disponible). Primero lotes del mismo item exacto, luego otras variantes del mismo item base.
     const lots = (lotsByBase.get(key(s.realm, s.baseId)) ?? []).filter((l) => l.remaining > 0 && l.timeTsm <= s.timeTsm)
     const ordered = [...lots.filter((l) => l.itemId === s.itemId), ...lots.filter((l) => l.itemId !== s.itemId)]
     const portions: Portion[] = []
@@ -306,8 +296,17 @@ export function buildForeverPnl(
       portions.push({ qty: take, buyPrice: lot.priceCopper, buyTime: lot.timeTsm })
     }
     // Unidades sin compra registrada (stock previo, crafteo, etc.): costo 0
-    if (need > 0) portions.push({ qty: need, buyPrice: 0 })
-    return portions
+    if (need > 0 && !opts.flipsOnly) portions.push({ qty: need, buyPrice: 0 })
+    if (opts.splitByPurchase || (portions.length <= 1 && !opts.flipsOnly)) return portions
+
+    // Modo normal: una fila por venta con el costo medio por unidad de lo consumido
+    // (sin modo flips, las unidades sin compra registrada cuentan costo 0 y bajan el promedio).
+    const totalCost = portions.reduce((sum, p) => sum + p.qty * p.buyPrice, 0)
+    const bought = portions.filter((p) => p.buyTime !== undefined)
+    const oldest = bought.length > 0 ? Math.min(...bought.map((p) => p.buyTime as number)) : undefined
+    if (portions.length === 0) return []
+    const qty = portions.reduce((sum, p) => sum + p.qty, 0)
+    return [{ qty, buyPrice: Math.round(totalCost / qty), buyTime: oldest }]
   }
 
   // El FIFO debe consumir en orden cronológico; luego se ordena para mostrar.
@@ -368,7 +367,7 @@ export function buildForeverPnl(
 
   return {
     sales: limited,
-    totalSales: salesAsc.length,
+    totalSales: opts.flipsOnly ? portionsBySale.filter((p) => p.length > 0).length : salesAsc.length,
     realms,
     grossRevenueCopper: gross,
     receivedCopper: received,

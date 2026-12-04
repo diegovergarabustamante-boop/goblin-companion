@@ -90,8 +90,12 @@ const goblinApi = {
   getRecentSales: (limit = 100): Promise<import('../main/http-client').RecentSalesResponseDto> =>
     ipcRenderer.invoke(IpcChannel.GetRecentSales, limit),
 
-  getForeverPnl: (limit = 100, splitByPurchase = false): Promise<import('../../shared/forever').ForeverPnlResponse> =>
-    ipcRenderer.invoke(IpcChannel.GetForeverPnl, limit, splitByPurchase),
+  getForeverPnl: (
+    limit = 100,
+    splitByPurchase = false,
+    flipsOnly = false
+  ): Promise<import('../../shared/forever').ForeverPnlResponse> =>
+    ipcRenderer.invoke(IpcChannel.GetForeverPnl, limit, splitByPurchase, flipsOnly),
 
   getItemTooltip: (blizzardId: number, source: 'retail' | 'forever' = 'retail'): Promise<import('../main/http-client').ItemTooltipDto | null> =>
     ipcRenderer.invoke(IpcChannel.GetItemTooltip, blizzardId, source),

@@ -117,7 +117,8 @@ async function ensureVendorPrices(ids: number[]): Promise<Map<number, number>> {
 export async function getForeverPnl(
   settings: Pick<CompanionSettings, 'foreverSavedVariablesPath' | 'foreverAuctionHouse'>,
   limit = 100,
-  splitByPurchase = false
+  splitByPurchase = false,
+  flipsOnly = false
 ): Promise<ForeverPnlResponse> {
   const folder = normalizeSavedVariablesPath(settings.foreverSavedVariablesPath ?? '')
   if (!folder) {
@@ -141,6 +142,7 @@ export async function getForeverPnl(
     const result = buildForeverPnl(parsed, vendorPrices, posting, {
       auctionHouse: settings.foreverAuctionHouse ?? 'alliance',
       splitByPurchase,
+      flipsOnly,
       limit
     })
 

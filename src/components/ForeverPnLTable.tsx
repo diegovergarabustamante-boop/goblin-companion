@@ -42,7 +42,7 @@ const DEFAULT_COLUMNS: ColumnDef[] = [
   { id: 'buyDate', label: 'Buy Date', visible: true, widthPercent: 9 },
   { id: 'sellDate', label: 'Sell Date', visible: true, widthPercent: 9 },
   { id: 'posts', label: 'Posts', visible: true, widthPercent: 6 },
-  { id: 'buyPrice', label: 'Buy Price', visible: true, widthPercent: 9, hint: 'Per unit' },
+  { id: 'buyPrice', label: 'Buy Price', visible: true, widthPercent: 9, hint: 'Per unit (average of the purchases consumed by this sale)' },
   { id: 'sellPrice', label: 'Sell Price', visible: true, widthPercent: 9, hint: 'Per unit, before the AH cut' },
   { id: 'ahCut', label: 'AH Cut', visible: true, widthPercent: 8, hint: 'Total taken by the auction house on this sale' },
   {
@@ -260,7 +260,7 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
   const [limit, setLimit] = useState(loadLimit)
   const [split, setSplit] = useState(loadSplit)
   const [priceMode, setPriceMode] = useState<PriceMode>(() => (loadFlag(PRICE_MODE_KEY) ? 'total' : 'unit'))
-  const [boughtOnly, setBoughtOnly] = useState(() => loadFlag(BOUGHT_ONLY_KEY))
+  const [boughtOnly, setBoughtOnly] = useState(() => loadFlag(BOUGHT_ONLY_KEY, true))
   const [widths, setWidths] = useState<Record<string, number>>(loadWidths)
   const widthsRef = useRef(widths)
   widthsRef.current = widths
@@ -271,10 +271,10 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
   const [showColMenu, setShowColMenu] = useState(false)
   const [showCardMenu, setShowCardMenu] = useState(false)
 
-  const load = useCallback(async (nextLimit: number, splitByPurchase: boolean) => {
+  const load = useCallback(async (nextLimit: number, splitByPurchase: boolean, flipsOnly: boolean) => {
     setLoading(true)
     try {
-      const res = await window.goblin.getForeverPnl(nextLimit, splitByPurchase)
+      const res = await window.goblin.getForeverPnl(nextLimit, splitByPurchase, flipsOnly)
       setData(res)
       if (res.ok) setTimeout(refreshWowhead, 300)
     } catch (err) {
@@ -284,11 +284,9 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
     }
   }, [])
 
-  // Con "solo comprados" pedimos todo el historial y recortamos aquí, para que el límite cuente solo filas comprables.
-  const fetchLimit = boughtOnly ? 0 : limit
   useEffect(() => {
-    void load(fetchLimit, split)
-  }, [load, fetchLimit, split])
+    void load(limit, split, boughtOnly)
+  }, [load, limit, split, boughtOnly])
 
   const togglePriceMode = (): void => {
     const next: PriceMode = priceMode === 'unit' ? 'total' : 'unit'
@@ -340,7 +338,7 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
   const sales: ForeverSaleDto[] = useMemo(() => data?.sales ?? [], [data])
   const filtered = useMemo(() => {
     const q = search.toLowerCase().trim()
-    let list = boughtOnly ? sales.filter((s) => s.buyPriceCopper > 0 || (s.buyTimeTs ?? 0) > 0) : sales
+    let list = sales
     if (q) {
       list = list.filter(
         (s) =>
@@ -350,8 +348,8 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
           s.itemId.toLowerCase().includes(q)
       )
     }
-    return boughtOnly && limit > 0 ? list.slice(0, limit) : list
-  }, [sales, search, boughtOnly, limit])
+    return list
+  }, [sales, search])
 
   useEffect(() => {
     if (filtered.length > 0) setTimeout(refreshWowhead, 250)
@@ -588,7 +586,7 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
               <div style={{ marginTop: 2 }}>
                 <CoinBadge copper={data?.costCopper ?? 0} />
               </div>
-              <div style={{ fontSize: '0.72em', color: '#94a3b8', marginTop: 2 }}>Latest purchase before each sale</div>
+              <div style={{ fontSize: '0.72em', color: '#94a3b8', marginTop: 2 }}>Each purchase is matched to sales oldest-first</div>
             </div>
           </>
         )
@@ -740,8 +738,8 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
                 <ToggleButton
                   active={boughtOnly}
                   onClick={toggleBoughtOnly}
-                  label={boughtOnly ? '● Bought only' : '○ Bought only'}
-                  tip="Only show sales of items you bought at the auction house first. Hides farmed or crafted items that have no purchase record."
+                  label={boughtOnly ? '● Flips only' : '○ Flips only'}
+                  tip="Track only what you bought and resold. Units with no recorded purchase (farmed or crafted) are left out of the table AND of every total above. Turn it off to include them at cost 0."
                 />
               </div>
 
@@ -766,7 +764,7 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
                     {split ? '● Split by purchase' : '○ Split by purchase'}
                   </button>
                   <div className="pnl-latest-tooltip" role="tooltip">
-                    Breaks each sale into one row per purchase it came from (oldest purchase first). A sale of 27 bought as 4 + 10 + 13 becomes three rows, each with its own buy date and price. Off: one row per sale using the latest earlier purchase.
+                    Breaks each sale into one row per purchase it came from (oldest purchase first). A sale of 27 bought as 4 + 10 + 13 becomes three rows, each with its own buy date and price. Off: one row per sale showing the average cost of the purchases it consumed. Either way every purchased unit is counted only once; units with no recorded purchase (farmed, crafted) cost 0.
                   </div>
                 </div>
                 <select
@@ -781,7 +779,7 @@ export function ForeverPnLTable({ onOpenSettings }: { onOpenSettings?: () => voi
                     </option>
                   ))}
                 </select>
-                <button type="button" className="btn btn--secondary" onClick={() => void load(fetchLimit, split)} disabled={loading} style={{ padding: '8px 14px', fontSize: '0.85em' }}>
+                <button type="button" className="btn btn--secondary" onClick={() => void load(limit, split, boughtOnly)} disabled={loading} style={{ padding: '8px 14px', fontSize: '0.85em' }}>
                   <img src="./images/goblin_assets/sync.png" alt="" style={{ width: 16, height: 16, animation: loading ? 'spin 1s linear infinite' : 'none' }} />
                   <span>Refresh</span>
                 </button>
