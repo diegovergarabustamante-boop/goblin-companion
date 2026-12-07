@@ -205,6 +205,17 @@ const DEFAULT_COLUMNS: PnLColumnDef[] = [
 const STORAGE_KEY = 'goblin_pnl_columns_config'
 const CARDS_STORAGE_KEY = 'goblin_pnl_cards_config'
 const SORT_LATEST_KEY = 'goblin_pnl_sort_latest'
+const LIMIT_KEY = 'goblin_pnl_limit'
+const LIMIT_OPTIONS = [100, 250, 500] as const
+
+function loadLimit(): number {
+  try {
+    const raw = Number(localStorage.getItem(LIMIT_KEY))
+    return (LIMIT_OPTIONS as readonly number[]).includes(raw) ? raw : 100
+  } catch {
+    return 100
+  }
+}
 
 export function mergeSavedConfig<T extends { id: string }>(raw: string | null, defaults: T[]): T[] {
   if (!raw) return defaults
@@ -465,6 +476,16 @@ export function PnLSalesTable({ navSlot }: { navSlot: HTMLElement | null }) {
   const [cards, setCards] = useState<PnLCardDef[]>(loadSavedCards)
   const [showCardMenu, setShowCardMenu] = useState(false)
   const [sortLatest, setSortLatest] = useState(loadSortLatest)
+  const [limit, setLimit] = useState(loadLimit)
+
+  const changeLimit = (value: number) => {
+    setLimit(value)
+    try {
+      localStorage.setItem(LIMIT_KEY, String(value))
+    } catch {
+      // Ignore storage write errors
+    }
+  }
 
   // Save column config on change
   const updateColumns = (newCols: PnLColumnDef[]) => {
@@ -539,7 +560,7 @@ export function PnLSalesTable({ navSlot }: { navSlot: HTMLElement | null }) {
     setError(null)
     try {
       if (window.goblin && typeof window.goblin.getRecentSales === 'function') {
-        const res = await window.goblin.getRecentSales(100)
+        const res = await window.goblin.getRecentSales(limit)
         if (res.ok && res.sales) {
           setSales(res.sales)
           setTotalRev(res.totalRevenueCopper ?? 0)
@@ -561,7 +582,7 @@ export function PnLSalesTable({ navSlot }: { navSlot: HTMLElement | null }) {
     }
   }
 
-  useEffect(() => { void loadSales() }, [])
+  useEffect(() => { void loadSales() }, [limit])
 
   // Refresh Wowhead every time sales list renders
   useEffect(() => {
@@ -827,7 +848,7 @@ export function PnLSalesTable({ navSlot }: { navSlot: HTMLElement | null }) {
               <div style={{ fontSize: '0.75em', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 600 }}>Gold Gained</div>
               <div style={{ fontSize: '1.05em', marginTop: 2, color: '#4ade80' }}><CoinBadge copper={goldGainedCopper} /></div>
               <div style={{ fontSize: '0.72em', color: '#94a3b8', marginTop: 2 }}>
-                {winningSales.length} winning {winningSales.length === 1 ? 'sale' : 'sales'} · last {sales.length || 100}
+                {winningSales.length} winning {winningSales.length === 1 ? 'sale' : 'sales'} · last {sales.length || limit}
               </div>
             </div>
           </>
@@ -841,7 +862,7 @@ export function PnLSalesTable({ navSlot }: { navSlot: HTMLElement | null }) {
               <div style={{ fontSize: '0.75em', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 600 }}>Gold Lost</div>
               <div style={{ fontSize: '1.05em', marginTop: 2, color: '#f87171' }}><CoinBadge copper={Math.abs(goldLostCopper)} /></div>
               <div style={{ fontSize: '0.72em', color: '#94a3b8', marginTop: 2 }}>
-                {losingSales.length} losing {losingSales.length === 1 ? 'sale' : 'sales'} · last {sales.length || 100}
+                {losingSales.length} losing {losingSales.length === 1 ? 'sale' : 'sales'} · last {sales.length || limit}
               </div>
             </div>
           </>
@@ -980,6 +1001,18 @@ export function PnLSalesTable({ navSlot }: { navSlot: HTMLElement | null }) {
                 with a cyan highlight. Turn it off to sort every sale by sell date, newest first.
               </div>
             </div>
+            <select
+              className="forever-select"
+              value={limit}
+              onChange={(e) => changeLimit(Number(e.target.value))}
+              title="How many recent sales to load"
+            >
+              {LIMIT_OPTIONS.map((o) => (
+                <option key={o} value={o}>
+                  Last {o}
+                </option>
+              ))}
+            </select>
             <button type="button" className="btn btn--secondary" onClick={() => void loadSales()} disabled={loading} style={{ padding: '8px 14px', fontSize: '0.85em' }}>
               <img src="./images/goblin_assets/sync.png" alt="" style={{ width: 16, height: 16, animation: loading ? 'spin 1s linear infinite' : 'none' }} />
               <span>Refresh</span>
@@ -994,7 +1027,7 @@ export function PnLSalesTable({ navSlot }: { navSlot: HTMLElement | null }) {
         )}
 
         {loading ? (
-          <div style={{ padding: 40, textAlign: 'center', color: '#94a3b8' }}>🔄 Loading last 100 sales from TSM Accounting...</div>
+          <div style={{ padding: 40, textAlign: 'center', color: '#94a3b8' }}>🔄 Loading last {limit} sales from TSM Accounting...</div>
         ) : filteredSales.length === 0 ? (
           <div style={{ padding: 40, textAlign: 'center', color: '#94a3b8' }}>
             No sales records found. Sync your <code>TradeSkillMaster.lua</code> to populate sales.
