@@ -909,12 +909,6 @@ export function PnLSalesTable({ navSlot }: { navSlot: HTMLElement | null }) {
           navSlot
         ) : null}
 
-        {showPeriodCard ? (
-          <div style={{ position: 'relative', zIndex: 60 }}>
-            <PeriodProfitCard />
-          </div>
-        ) : null}
-
         {visibleCards.length === 0 && !showPeriodCard ? (
           <div className="glass-panel" style={{ padding: 20, textAlign: 'center', color: '#fbbf24' }}>
             All summary cards are currently hidden. Click <strong>⚙️ Cards</strong> to enable them.
@@ -926,6 +920,12 @@ export function PnLSalesTable({ navSlot }: { navSlot: HTMLElement | null }) {
             ))}
           </div>
         )}
+
+        {showPeriodCard ? (
+          <div style={{ position: 'relative', zIndex: 60 }}>
+            <PeriodProfitCard />
+          </div>
+        ) : null}
       </div>
 
       {/* Table */}

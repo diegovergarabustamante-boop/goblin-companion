@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX } from 'react'
+import { useEffect, useState, type CSSProperties, type JSX } from 'react'
 
 import type { PeriodProfitResponse, PeriodStats } from '../../electron/main/local-pnl-parser'
 import { CoinBadge } from './PnLSalesTable'
@@ -115,8 +115,11 @@ export function PeriodProfitCard(): JSX.Element {
         <div style={{ color: '#f87171', fontSize: '0.88em' }}>{data.error ?? 'Could not compute period profit.'}</div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
-          {(['today', 'week', 'month'] as PeriodKey[]).map((key) => {
+          {(['today', 'week', 'month'] as PeriodKey[]).map((key, idx) => {
             const stats = data?.[key]
+            // Ancla el popover según la posición para que no se salga por los bordes.
+            const anchor: CSSProperties =
+              idx === 0 ? { left: 0 } : idx === 2 ? { right: 0 } : { left: '50%', transform: 'translateX(-50%)' }
             const profit = stats?.profitCopper ?? 0
             return (
               <div
@@ -127,6 +130,7 @@ export function PeriodProfitCard(): JSX.Element {
                   position: 'relative',
                   padding: '10px 14px',
                   borderRadius: 10,
+                  textAlign: 'center',
                   background: 'rgba(12,8,3,0.55)',
                   border: `1px solid ${hovered === key ? 'rgba(251,191,36,0.7)' : 'rgba(255,255,255,0.08)'}`,
                   cursor: 'default'
@@ -150,7 +154,7 @@ export function PeriodProfitCard(): JSX.Element {
                     style={{
                       position: 'absolute',
                       top: '100%',
-                      left: 0,
+                      ...anchor,
                       paddingTop: 6,
                       zIndex: 1000
                     }}
@@ -164,7 +168,7 @@ export function PeriodProfitCard(): JSX.Element {
                         boxShadow: '0 12px 30px rgba(0,0,0,0.85)',
                         maxHeight: 320,
                         overflow: 'auto',
-                        maxWidth: 'min(640px, 90vw)'
+                        maxWidth: 'calc(100vw - 96px)'
                       }}
                     >
                       <div style={{ ...labelStyle, marginBottom: 6 }}>{PERIOD_LABEL[key]} by realm</div>
