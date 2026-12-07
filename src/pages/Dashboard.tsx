@@ -32,6 +32,7 @@ function Dashboard({ status, onNavigate }: DashboardProps): JSX.Element {
   const [message, setMessage] = useState<string | null>(null)
   const [messageType, setMessageType] = useState<'success' | 'error' | null>(null)
 
+  const [navSlot, setNavSlot] = useState<HTMLElement | null>(null)
   const [addon, setAddon] = useState<AddonSyncStatus | null>(null)
   const [addonBusy, setAddonBusy] = useState(false)
 
@@ -101,7 +102,10 @@ function Dashboard({ status, onNavigate }: DashboardProps): JSX.Element {
           display: 'flex',
           gap: '10px',
           borderBottom: '1.5px solid rgba(251, 191, 36, 0.25)',
-          paddingBottom: '10px'
+          paddingBottom: '10px',
+          alignItems: 'center',
+          position: 'relative',
+          zIndex: 100
         }}
       >
         <button
@@ -147,6 +151,7 @@ function Dashboard({ status, onNavigate }: DashboardProps): JSX.Element {
           <img src="./images/goblin_assets/coin_badge_1.png" alt="" />
           <span>WoW Forever P&L</span>
         </button>
+        {subTab === 'pnl' ? <div ref={setNavSlot} style={{ marginLeft: 'auto' }} /> : null}
       </nav>
 
       {subTab === 'overview' ? (
@@ -250,7 +255,7 @@ function Dashboard({ status, onNavigate }: DashboardProps): JSX.Element {
       ) : subTab === 'forever' ? (
         <ForeverPnLTable onOpenSettings={() => onNavigate?.('settings')} />
       ) : (
-        <PnLSalesTable />
+        <PnLSalesTable navSlot={navSlot} />
       )}
     </div>
   )

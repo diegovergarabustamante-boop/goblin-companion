@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { RecentSaleItemDto } from '../../electron/main/http-client'
+import { PeriodProfitCard } from './PeriodProfitCard'
 
 // ─── Local Timezone Formatter ───────────────────────────────────────────
 export function formatLocalDateTime(ts?: number, fallbackStr?: string): string {
@@ -224,12 +226,13 @@ function loadSavedColumns(): PnLColumnDef[] {
 }
 
 export interface PnLCardDef {
-  id: 'revenue' | 'cost' | 'net' | 'goldGained' | 'goldLost' | 'sales'
+  id: 'period' | 'revenue' | 'cost' | 'net' | 'goldGained' | 'goldLost' | 'sales'
   label: string
   visible: boolean
 }
 
 const DEFAULT_CARDS: PnLCardDef[] = [
+  { id: 'period', label: 'Profit by Period (Today / Week / Month)', visible: true },
   { id: 'revenue', label: 'Total Revenue', visible: true },
   { id: 'cost', label: 'Total Cost', visible: true },
   { id: 'net', label: 'Net Profit / Loss', visible: true },
@@ -444,7 +447,7 @@ export function refreshWowhead() {
 }
 
 // ─── Main Table ──────────────────────────────────────────────────────────────
-export function PnLSalesTable() {
+export function PnLSalesTable({ navSlot }: { navSlot: HTMLElement | null }) {
   const [sales, setSales] = useState<RecentSaleItemDto[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -587,7 +590,8 @@ export function PnLSalesTable() {
   const goldLostCopper = losingSales.reduce((sum, s) => sum + s.netProfitCopper, 0)
   const winningSales = sales.filter((s) => s.netProfitCopper > 0)
   const goldGainedCopper = winningSales.reduce((sum, s) => sum + s.netProfitCopper, 0)
-  const visibleCards = cards.filter((c) => c.visible)
+  const showPeriodCard = cards.some((c) => c.id === 'period' && c.visible)
+  const visibleCards = cards.filter((c) => c.visible && c.id !== 'period')
 
   // Visible columns & scaling widths
   const visibleCols = columns.filter((c) => c.visible)
@@ -884,7 +888,8 @@ export function PnLSalesTable() {
 
       {/* Summary Cards */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
+        {navSlot ? createPortal(
+          <div style={{ position: 'relative', zIndex: 200 }}>
           <SettingsPopover
             buttonLabel="Cards"
             title="Card Settings"
@@ -900,9 +905,17 @@ export function PnLSalesTable() {
             onReset={resetCards}
             onClose={() => setShowCardMenu(false)}
           />
-        </div>
+          </div>,
+          navSlot
+        ) : null}
 
-        {visibleCards.length === 0 ? (
+        {showPeriodCard ? (
+          <div style={{ position: 'relative', zIndex: 60 }}>
+            <PeriodProfitCard />
+          </div>
+        ) : null}
+
+        {visibleCards.length === 0 && !showPeriodCard ? (
           <div className="glass-panel" style={{ padding: 20, textAlign: 'center', color: '#fbbf24' }}>
             All summary cards are currently hidden. Click <strong>⚙️ Cards</strong> to enable them.
           </div>

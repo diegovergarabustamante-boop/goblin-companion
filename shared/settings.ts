@@ -21,6 +21,8 @@ export interface CompanionSettings {
   foreverSavedVariablesPath: string
   /** Casa de subastas donde vendes en Forever: define el corte y el depósito del P&L. */
   foreverAuctionHouse: ForeverAuctionHouse
+  /** Primer día de la semana para el profit semanal (0 = domingo … 6 = sábado). */
+  weekStartDay: number
   localServerPort: number
   firstRunCompleted: boolean
   notificationsEnabled: boolean
@@ -41,6 +43,7 @@ export const DEFAULT_SETTINGS: CompanionSettings = {
   addonSyncEnabled: true,
   foreverSavedVariablesPath: '',
   foreverAuctionHouse: 'alliance',
+  weekStartDay: 1,
   localServerPort: 8765,
   firstRunCompleted: false,
   notificationsEnabled: true,

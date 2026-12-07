@@ -90,6 +90,9 @@ const goblinApi = {
   getRecentSales: (limit = 100): Promise<import('../main/http-client').RecentSalesResponseDto> =>
     ipcRenderer.invoke(IpcChannel.GetRecentSales, limit),
 
+  getPeriodProfit: (): Promise<import('../main/local-pnl-parser').PeriodProfitResponse> =>
+    ipcRenderer.invoke(IpcChannel.GetPeriodProfit),
+
   getForeverPnl: (
     limit = 100,
     splitByPurchase = false,

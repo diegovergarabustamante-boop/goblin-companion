@@ -83,13 +83,15 @@ function cleanStr(str?: string): string {
  * Replicates the Django backend companion_recent_sales and compute_resale_analytics logic,
  * with bonus ID base key fallback for gear/transmog cost matching.
  */
-export function parseLocalAccountingSales(limit = 100): RecentSalesResponseDto {
+interface LocalAccounting {
+  processedSales: RecentSaleItemDto[]
+  rawCancelled: RawPostRecord[]
+}
+
+function computeLocalAccounting(): { ok: true; data: LocalAccounting } | { ok: false; error: string } {
   const luaPath = resolveLuaPath('accounting')
   if (!luaPath || !existsSync(luaPath)) {
-    return {
-      ok: false,
-      error: 'TradeSkillMaster.lua not found in SavedVariables path.'
-    }
+    return { ok: false, error: 'TradeSkillMaster.lua not found in SavedVariables path.' }
   }
 
   try {
@@ -292,6 +294,20 @@ export function parseLocalAccountingSales(limit = 100): RecentSalesResponseDto {
       })
     }
 
+    return { ok: true, data: { processedSales, rawCancelled } }
+  } catch (err) {
+    return {
+      ok: false,
+      error: `Failed to parse local TradeSkillMaster.lua: ${err instanceof Error ? err.message : String(err)}`
+    }
+  }
+}
+
+export function parseLocalAccountingSales(limit = 100): RecentSalesResponseDto {
+  const res = computeLocalAccounting()
+  if (!res.ok) return { ok: false, error: res.error }
+  const { processedSales } = res.data
+  {
     const slicedSales = processedSales.slice(0, limit)
 
     let totalRevenue = 0
@@ -314,10 +330,114 @@ export function parseLocalAccountingSales(limit = 100): RecentSalesResponseDto {
       totalProfitCopper: totalProfit,
       isOffline: true
     }
-  } catch (err) {
-    return {
-      ok: false,
-      error: `Failed to parse local TradeSkillMaster.lua: ${err instanceof Error ? err.message : String(err)}`
+  }
+}
+
+// ─── Profit por periodo (hoy / semana / mes) y desglose por reino ───────────
+
+export interface RealmPeriodStats {
+  realm: string
+  /** Ventas (items) vendidos en el reino. */
+  itemsSold: number
+  /** Subastas canceladas: TSM cancela cuando te undercutean. */
+  undercuts: number
+  /** Beneficio neto (venta - 5% AH - coste de compra). */
+  profitCopper: number
+  revenueCopper: number
+  costCopper: number
+  /** Beneficio / coste en %, null si no hay coste conocido. */
+  marginPercent: number | null
+  /** Undercuts por cada item vendido, null si no hubo ventas. */
+  undercutsPerSale: number | null
+}
+
+export interface PeriodStats {
+  profitCopper: number
+  itemsSold: number
+  undercuts: number
+  realms: RealmPeriodStats[]
+}
+
+export interface PeriodProfitResponse {
+  ok: boolean
+  error?: string
+  today?: PeriodStats
+  week?: PeriodStats
+  month?: PeriodStats
+  /** Inicio (epoch s) de cada periodo, para mostrar el rango en la UI. */
+  todayStartTs?: number
+  weekStartTs?: number
+  monthStartTs?: number
+}
+
+function buildPeriod(
+  sales: RecentSaleItemDto[],
+  cancels: RawPostRecord[],
+  fromTs: number
+): PeriodStats {
+  const byRealm = new Map<string, RealmPeriodStats>()
+  const get = (realm: string): RealmPeriodStats => {
+    let r = byRealm.get(realm)
+    if (!r) {
+      r = { realm, itemsSold: 0, undercuts: 0, profitCopper: 0, revenueCopper: 0, costCopper: 0, marginPercent: null, undercutsPerSale: null }
+      byRealm.set(realm, r)
     }
+    return r
+  }
+
+  for (const s of sales) {
+    const ts = s.sellTimeTs ?? 0
+    if (ts < fromTs) continue
+    const r = get(s.realm || 'Unknown')
+    r.itemsSold += s.quantity
+    r.profitCopper += s.netProfitCopper
+    r.revenueCopper += Math.floor(s.sellPriceCopper * 0.95) * s.quantity
+    r.costCopper += s.buyPriceCopper * s.quantity
+  }
+  for (const c of cancels) {
+    if (c.timeTsm < fromTs) continue
+    get(c.realm || 'Unknown').undercuts += 1
+  }
+
+  const realms = [...byRealm.values()]
+  for (const r of realms) {
+    r.marginPercent = r.costCopper > 0 ? (r.profitCopper / r.costCopper) * 100 : null
+    r.undercutsPerSale = r.itemsSold > 0 ? r.undercuts / r.itemsSold : null
+  }
+  realms.sort((a, b) => b.profitCopper - a.profitCopper)
+
+  return {
+    profitCopper: realms.reduce((n, r) => n + r.profitCopper, 0),
+    itemsSold: realms.reduce((n, r) => n + r.itemsSold, 0),
+    undercuts: realms.reduce((n, r) => n + r.undercuts, 0),
+    realms
+  }
+}
+
+/**
+ * Profit de hoy / semana / mes sobre TODO el historial local de TSM.
+ * `weekStartDay`: 0 = domingo … 6 = sábado. Los límites usan la hora local.
+ */
+export function getLocalPeriodProfit(weekStartDay: number, now = new Date()): PeriodProfitResponse {
+  const res = computeLocalAccounting()
+  if (!res.ok) return { ok: false, error: res.error }
+
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const startDay = ((Math.round(weekStartDay) % 7) + 7) % 7
+  const daysSinceWeekStart = (startOfToday.getDay() - startDay + 7) % 7
+  const startOfWeek = new Date(startOfToday)
+  startOfWeek.setDate(startOfWeek.getDate() - daysSinceWeekStart)
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
+
+  const toTs = (d: Date): number => Math.floor(d.getTime() / 1000)
+  const { processedSales, rawCancelled } = res.data
+  return {
+    ok: true,
+    today: buildPeriod(processedSales, rawCancelled, toTs(startOfToday)),
+    week: buildPeriod(processedSales, rawCancelled, toTs(startOfWeek)),
+    month: buildPeriod(processedSales, rawCancelled, toTs(startOfMonth)),
+    todayStartTs: toTs(startOfToday),
+    weekStartTs: toTs(startOfWeek),
+    monthStartTs: toTs(startOfMonth)
   }
 }

@@ -24,6 +24,7 @@ import {
 } from './backup-manager'
 import { startConnectionMonitor, stopConnectionMonitor } from './connection-monitor'
 import { attachClaimedBatch, primeClaimedSalesBaseline, refreshClaimedSalesBatch } from './claimed-sales'
+import { getLocalPeriodProfit } from './local-pnl-parser'
 import { executeTsmWrite, fetchItemTooltip, fetchRecentSales, loginDjango, pingDjango, previewTsmWrite } from './http-client'
 import { getForeverPnl } from './forever-pnl'
 import { loadDotEnv } from './load-env'
@@ -304,6 +305,7 @@ function registerIpcHandlers(): void {
     const res = await fetchRecentSales(getSettings(), limit)
     return attachClaimedBatch(res)
   })
+  ipcMain.handle(IpcChannel.GetPeriodProfit, () => getLocalPeriodProfit(getSettings().weekStartDay))
   ipcMain.handle(IpcChannel.GetForeverPnl, (_event, limit?: number, splitByPurchase?: boolean, flipsOnly?: boolean) =>
     getForeverPnl(getSettings(), limit, Boolean(splitByPurchase), Boolean(flipsOnly))
   )
