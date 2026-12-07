@@ -358,22 +358,43 @@ export interface PeriodStats {
   realms: RealmPeriodStats[]
 }
 
+export interface PeriodRange {
+  /** Epoch s, inclusivo. */
+  fromTs: number
+  /** Epoch s, exclusivo. */
+  toTs: number
+}
+
+export type PeriodKey = 'today' | 'week' | 'month'
+
+export interface PeriodSet {
+  stats: Record<PeriodKey, PeriodStats>
+  ranges: Record<PeriodKey, PeriodRange>
+}
+
 export interface PeriodProfitResponse {
   ok: boolean
   error?: string
-  today?: PeriodStats
-  week?: PeriodStats
-  month?: PeriodStats
-  /** Inicio (epoch s) de cada periodo, para mostrar el rango en la UI. */
-  todayStartTs?: number
-  weekStartTs?: number
-  monthStartTs?: number
+  /** Hoy / esta semana / este mes. */
+  current?: PeriodSet
+  /** Ayer / semana pasada / mes pasado. */
+  previous?: PeriodSet
+}
+
+export interface PeriodConfig {
+  /** 0 = domingo … 6 = sábado. */
+  weekStartDay: number
+  /** 0-23 */
+  dayStartHour: number
+  /** 1-28 */
+  monthStartDay: number
 }
 
 function buildPeriod(
   sales: RecentSaleItemDto[],
   cancels: RawPostRecord[],
-  fromTs: number
+  fromTs: number,
+  toTs: number
 ): PeriodStats {
   const byRealm = new Map<string, RealmPeriodStats>()
   const get = (realm: string): RealmPeriodStats => {
@@ -387,7 +408,7 @@ function buildPeriod(
 
   for (const s of sales) {
     const ts = s.sellTimeTs ?? 0
-    if (ts < fromTs) continue
+    if (ts < fromTs || ts >= toTs) continue
     const r = get(s.realm || 'Unknown')
     r.itemsSold += s.quantity
     r.profitCopper += s.netProfitCopper
@@ -395,7 +416,7 @@ function buildPeriod(
     r.costCopper += s.buyPriceCopper * s.quantity
   }
   for (const c of cancels) {
-    if (c.timeTsm < fromTs) continue
+    if (c.timeTsm < fromTs || c.timeTsm >= toTs) continue
     get(c.realm || 'Unknown').undercuts += 1
   }
 
@@ -415,29 +436,61 @@ function buildPeriod(
 }
 
 /**
- * Profit de hoy / semana / mes sobre TODO el historial local de TSM.
- * `weekStartDay`: 0 = domingo … 6 = sábado. Los límites usan la hora local.
+ * Profit de hoy / semana / mes (y de los anteriores) sobre TODO el historial local de TSM.
+ * Los límites usan la hora local y respetan la hora de inicio del día,
+ * el día de inicio de semana y el día de inicio de mes configurados.
  */
-export function getLocalPeriodProfit(weekStartDay: number, now = new Date()): PeriodProfitResponse {
+export function getLocalPeriodProfit(cfg: PeriodConfig, now = new Date()): PeriodProfitResponse {
   const res = computeLocalAccounting()
   if (!res.ok) return { ok: false, error: res.error }
 
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const startDay = ((Math.round(weekStartDay) % 7) + 7) % 7
-  const daysSinceWeekStart = (startOfToday.getDay() - startDay + 7) % 7
-  const startOfWeek = new Date(startOfToday)
-  startOfWeek.setDate(startOfWeek.getDate() - daysSinceWeekStart)
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
+  const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, Math.round(n) || lo))
+  const hour = clamp(cfg.dayStartHour, 0, 23)
+  const monthDay = clamp(cfg.monthStartDay, 1, 28)
+  const weekDay = ((Math.round(cfg.weekStartDay) % 7) + 7) % 7
 
-  const toTs = (d: Date): number => Math.floor(d.getTime() / 1000)
+  // Inicio del "día lógico" actual: si aún no son las `hour`, seguimos en el de ayer.
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour)
+  if (now < todayStart) todayStart.setDate(todayStart.getDate() - 1)
+
+  const addDays = (d: Date, n: number): Date => {
+    const r = new Date(d)
+    r.setDate(r.getDate() + n)
+    return r
+  }
+  const at = (y: number, m: number, d: number): Date => new Date(y, m, d, hour)
+
+  const weekStart = addDays(todayStart, -((todayStart.getDay() - weekDay + 7) % 7))
+  const monthStart =
+    todayStart.getDate() >= monthDay
+      ? at(todayStart.getFullYear(), todayStart.getMonth(), monthDay)
+      : at(todayStart.getFullYear(), todayStart.getMonth() - 1, monthDay)
+
+  const ts = (d: Date): number => Math.floor(d.getTime() / 1000)
+  const nextDay = addDays(todayStart, 1)
+  const nextMonth = at(monthStart.getFullYear(), monthStart.getMonth() + 1, monthDay)
+
   const { processedSales, rawCancelled } = res.data
+  const build = (ranges: Record<PeriodKey, PeriodRange>): PeriodSet => ({
+    ranges,
+    stats: {
+      today: buildPeriod(processedSales, rawCancelled, ranges.today.fromTs, ranges.today.toTs),
+      week: buildPeriod(processedSales, rawCancelled, ranges.week.fromTs, ranges.week.toTs),
+      month: buildPeriod(processedSales, rawCancelled, ranges.month.fromTs, ranges.month.toTs)
+    }
+  })
+
   return {
     ok: true,
-    today: buildPeriod(processedSales, rawCancelled, toTs(startOfToday)),
-    week: buildPeriod(processedSales, rawCancelled, toTs(startOfWeek)),
-    month: buildPeriod(processedSales, rawCancelled, toTs(startOfMonth)),
-    todayStartTs: toTs(startOfToday),
-    weekStartTs: toTs(startOfWeek),
-    monthStartTs: toTs(startOfMonth)
+    current: build({
+      today: { fromTs: ts(todayStart), toTs: ts(nextDay) },
+      week: { fromTs: ts(weekStart), toTs: ts(addDays(weekStart, 7)) },
+      month: { fromTs: ts(monthStart), toTs: ts(nextMonth) }
+    }),
+    previous: build({
+      today: { fromTs: ts(addDays(todayStart, -1)), toTs: ts(todayStart) },
+      week: { fromTs: ts(addDays(weekStart, -7)), toTs: ts(weekStart) },
+      month: { fromTs: ts(at(monthStart.getFullYear(), monthStart.getMonth() - 1, monthDay)), toTs: ts(monthStart) }
+    })
   }
 }

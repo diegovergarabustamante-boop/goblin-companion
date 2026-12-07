@@ -305,7 +305,10 @@ function registerIpcHandlers(): void {
     const res = await fetchRecentSales(getSettings(), limit)
     return attachClaimedBatch(res)
   })
-  ipcMain.handle(IpcChannel.GetPeriodProfit, () => getLocalPeriodProfit(getSettings().weekStartDay))
+  ipcMain.handle(IpcChannel.GetPeriodProfit, () => {
+    const cfg = getSettings()
+    return getLocalPeriodProfit({ weekStartDay: cfg.weekStartDay, dayStartHour: cfg.dayStartHour, monthStartDay: cfg.monthStartDay })
+  })
   ipcMain.handle(IpcChannel.GetForeverPnl, (_event, limit?: number, splitByPurchase?: boolean, flipsOnly?: boolean) =>
     getForeverPnl(getSettings(), limit, Boolean(splitByPurchase), Boolean(flipsOnly))
   )

@@ -23,6 +23,10 @@ export interface CompanionSettings {
   foreverAuctionHouse: ForeverAuctionHouse
   /** Primer día de la semana para el profit semanal (0 = domingo … 6 = sábado). */
   weekStartDay: number
+  /** Hora (0-23) a la que empieza el "día" para el profit por periodo. */
+  dayStartHour: number
+  /** Día del mes (1-28) en que empieza el "mes" para el profit por periodo. */
+  monthStartDay: number
   localServerPort: number
   firstRunCompleted: boolean
   notificationsEnabled: boolean
@@ -44,6 +48,8 @@ export const DEFAULT_SETTINGS: CompanionSettings = {
   foreverSavedVariablesPath: '',
   foreverAuctionHouse: 'alliance',
   weekStartDay: 1,
+  dayStartHour: 0,
+  monthStartDay: 1,
   localServerPort: 8765,
   firstRunCompleted: false,
   notificationsEnabled: true,

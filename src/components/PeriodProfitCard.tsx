@@ -1,13 +1,16 @@
 import { useEffect, useState, type CSSProperties, type JSX } from 'react'
 
-import type { PeriodProfitResponse, PeriodStats } from '../../electron/main/local-pnl-parser'
+import type { PeriodKey, PeriodProfitResponse, PeriodStats } from '../../electron/main/local-pnl-parser'
 import { CoinBadge } from './PnLSalesTable'
-
-type PeriodKey = 'today' | 'week' | 'month'
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
-const PERIOD_LABEL: Record<PeriodKey, string> = { today: 'Today', week: 'This Week', month: 'This Month' }
+const PERIOD_LABEL = {
+  current: { today: 'Today', week: 'This Week', month: 'This Month' },
+  previous: { today: 'Yesterday', week: 'Last Week', month: 'Last Month' }
+} as const
+
+type Mode = 'current' | 'previous'
 
 const labelStyle = {
   fontSize: '0.75em',
@@ -17,9 +20,14 @@ const labelStyle = {
   fontWeight: 600
 } as const
 
-function formatDay(ts?: number): string {
-  if (!ts) return ''
-  return new Date(ts * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+function formatRange(fromTs: number, toTs: number, withTime: boolean): string {
+  const from = new Date(fromTs * 1000)
+  const to = new Date(toTs * 1000 - 1000)
+  const day: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }
+  const full: Intl.DateTimeFormatOptions = withTime ? { ...day, hour: '2-digit', minute: '2-digit' } : day
+  const sameDay = from.toDateString() === to.toDateString()
+  if (sameDay && !withTime) return from.toLocaleDateString(undefined, day)
+  return `${from.toLocaleString(undefined, full)} – ${to.toLocaleString(undefined, full)}`
 }
 
 function RealmBreakdown({ stats }: { stats: PeriodStats }): JSX.Element {
@@ -64,9 +72,21 @@ function RealmBreakdown({ stats }: { stats: PeriodStats }): JSX.Element {
   )
 }
 
+const selectStyle = {
+  background: 'rgba(12,8,3,0.8)',
+  color: '#fbbf24',
+  border: '1px solid rgba(251,191,36,0.3)',
+  borderRadius: 6,
+  padding: '3px 6px'
+} as const
+
+const optionLabelStyle = { display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.78em', color: '#94a3b8' } as const
+
 export function PeriodProfitCard(): JSX.Element {
   const [data, setData] = useState<PeriodProfitResponse | null>(null)
-  const [weekStartDay, setWeekStartDay] = useState(1)
+  const [cfg, setCfg] = useState({ weekStartDay: 1, dayStartHour: 0, monthStartDay: 1 })
+  const [mode, setMode] = useState<Mode>('current')
+  const [showOptions, setShowOptions] = useState(false)
   const [hovered, setHovered] = useState<PeriodKey | null>(null)
 
   const load = (): void => {
@@ -74,21 +94,36 @@ export function PeriodProfitCard(): JSX.Element {
   }
 
   useEffect(() => {
-    void window.goblin.getSettings().then((s) => setWeekStartDay(s.weekStartDay ?? 1))
+    void window.goblin.getSettings().then((s) =>
+      setCfg({ weekStartDay: s.weekStartDay ?? 1, dayStartHour: s.dayStartHour ?? 0, monthStartDay: s.monthStartDay ?? 1 })
+    )
     load()
   }, [])
 
-  async function changeWeekStart(day: number): Promise<void> {
-    setWeekStartDay(day)
-    await window.goblin.updateSettings({ weekStartDay: day })
+  async function change(patch: Partial<typeof cfg>): Promise<void> {
+    setCfg((c) => ({ ...c, ...patch }))
+    await window.goblin.updateSettings(patch)
     load()
   }
 
-  const startTs: Record<PeriodKey, number | undefined> = {
-    today: data?.todayStartTs,
-    week: data?.weekStartTs,
-    month: data?.monthStartTs
-  }
+  const set = data?.[mode]
+  const toggleBtn = (m: Mode, text: string): JSX.Element => (
+    <button
+      type="button"
+      onClick={() => setMode(m)}
+      style={{
+        padding: '3px 10px',
+        fontSize: '0.78em',
+        fontWeight: 700,
+        cursor: 'pointer',
+        border: 'none',
+        background: mode === m ? 'rgba(251,191,36,0.25)' : 'transparent',
+        color: mode === m ? '#fbbf24' : '#94a3b8'
+      }}
+    >
+      {text}
+    </button>
+  )
 
   return (
     <section
@@ -97,26 +132,66 @@ export function PeriodProfitCard(): JSX.Element {
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 10, flexWrap: 'wrap' }}>
         <div style={labelStyle}>Profit by period · hover for realm details</div>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.78em', color: '#94a3b8' }}>
-          Week starts on
-          <select
-            value={weekStartDay}
-            onChange={(e) => void changeWeekStart(Number(e.target.value))}
-            style={{ background: 'rgba(12,8,3,0.8)', color: '#fbbf24', border: '1px solid rgba(251,191,36,0.3)', borderRadius: 6, padding: '3px 6px' }}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', borderRadius: 6, overflow: 'hidden', border: '1px solid rgba(251,191,36,0.3)' }}>
+            {toggleBtn('current', 'Current')}
+            {toggleBtn('previous', 'Previous')}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowOptions((v) => !v)}
+            title="When do day / week / month start?"
+            style={{
+              padding: '3px 8px',
+              fontSize: '0.78em',
+              cursor: 'pointer',
+              borderRadius: 6,
+              border: '1px solid rgba(251,191,36,0.3)',
+              background: showOptions ? 'rgba(251,191,36,0.25)' : 'transparent',
+              color: '#fbbf24'
+            }}
           >
-            {DAY_NAMES.map((n, i) => (
-              <option key={n} value={i}>{n}</option>
-            ))}
-          </select>
-        </label>
+            ⚙
+          </button>
+        </div>
       </div>
+
+      {showOptions ? (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, marginBottom: 12, padding: '8px 12px', borderRadius: 8, background: 'rgba(12,8,3,0.55)' }}>
+          <label style={optionLabelStyle}>
+            Day starts at
+            <select value={cfg.dayStartHour} onChange={(e) => void change({ dayStartHour: Number(e.target.value) })} style={selectStyle}>
+              {Array.from({ length: 24 }, (_, h) => (
+                <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>
+              ))}
+            </select>
+          </label>
+          <label style={optionLabelStyle}>
+            Week starts on
+            <select value={cfg.weekStartDay} onChange={(e) => void change({ weekStartDay: Number(e.target.value) })} style={selectStyle}>
+              {DAY_NAMES.map((n, i) => (
+                <option key={n} value={i}>{n}</option>
+              ))}
+            </select>
+          </label>
+          <label style={optionLabelStyle}>
+            Month starts on day
+            <select value={cfg.monthStartDay} onChange={(e) => void change({ monthStartDay: Number(e.target.value) })} style={selectStyle}>
+              {Array.from({ length: 28 }, (_, i) => (
+                <option key={i + 1} value={i + 1}>{i + 1}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      ) : null}
 
       {data && !data.ok ? (
         <div style={{ color: '#f87171', fontSize: '0.88em' }}>{data.error ?? 'Could not compute period profit.'}</div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
           {(['today', 'week', 'month'] as PeriodKey[]).map((key, idx) => {
-            const stats = data?.[key]
+            const stats = set?.stats[key]
+            const range = set?.ranges[key]
             // Ancla el popover según la posición para que no se salga por los bordes.
             const anchor: CSSProperties =
               idx === 0 ? { left: 0 } : idx === 2 ? { right: 0 } : { left: '50%', transform: 'translateX(-50%)' }
@@ -137,9 +212,9 @@ export function PeriodProfitCard(): JSX.Element {
                 }}
               >
                 <div style={labelStyle}>
-                  {PERIOD_LABEL[key]}
+                  {PERIOD_LABEL[mode][key]}
                   <span style={{ marginLeft: 6, textTransform: 'none', letterSpacing: 0, fontWeight: 400 }}>
-                    {key === 'today' ? '' : `since ${formatDay(startTs[key])}`}
+                    {range ? formatRange(range.fromTs, range.toTs, cfg.dayStartHour !== 0 && key === 'today') : ''}
                   </span>
                 </div>
                 <div style={{ fontSize: '1.15em', marginTop: 4, color: profit >= 0 ? '#4ade80' : '#f87171' }}>
@@ -171,7 +246,7 @@ export function PeriodProfitCard(): JSX.Element {
                         maxWidth: 'calc(100vw - 96px)'
                       }}
                     >
-                      <div style={{ ...labelStyle, marginBottom: 6 }}>{PERIOD_LABEL[key]} by realm</div>
+                      <div style={{ ...labelStyle, marginBottom: 6 }}>{PERIOD_LABEL[mode][key]} by realm</div>
                       <RealmBreakdown stats={stats} />
                     </div>
                   </div>
