@@ -21,7 +21,7 @@ const lua = buildDataLua(
         name: "Kil'jaeden",
         slug: 'kiljaeden',
         tsm_search: 'Foo "Bar"/exact',
-        items: [{ id: 5, name: 'Foo "Bar"', need: 2, target: 3, owned: 1, buy_price: 10.5, sell_realm: 'X', tsm: 'Foo "Bar"/exact' }]
+        items: [{ id: 5, name: 'Foo "Bar"', need: 2, target: 3, owned: 1, buy_price: 10.5, sell_realm: 'X', sell_top: [['X', 120.5], ['Y"z', 100]], tsm: 'Foo "Bar"/exact' }]
       }
     ]
   },
@@ -31,5 +31,7 @@ const lua = buildDataLua(
 assert.match(lua, /^GoblinCompanionData = \{/m)
 assert.match(lua, /name = "Kil'jaeden"/)
 assert.match(lua, /name = "Foo \\"Bar\\"", need = 2, target = 3, owned = 1, buy_price = 10\.5/)
+assert.match(lua, /sell_top = \{ \{ "X", 120\.5 \}, \{ "Y\\"z", 100 \} \}, tsm/)
+assert.match(buildDataLua({ realms: [{ name: 'A', slug: 'a', tsm_search: '', items: [{ id: 1, name: 'n', need: 0, target: 0, owned: 0, buy_price: 1, sell_realm: '', tsm: 'n/exact' }] }] }, 'h', ''), /sell_top = \{  \}/)
 console.log(lua)
 console.log('addon-lua OK')

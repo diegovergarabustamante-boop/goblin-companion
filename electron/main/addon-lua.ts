@@ -17,6 +17,8 @@ export interface BuyListItem {
   owned: number
   buy_price: number
   sell_realm: string
+  /** Sell realms, highest price first: [realm, price (gold)]. Optional (older payloads lack it). */
+  sell_top?: Array<[string, number]>
   tsm: string
 }
 
@@ -54,6 +56,14 @@ function luaNumber(value: unknown, fallback = 0): string {
   return Number.isFinite(n) ? String(n) : String(fallback)
 }
 
+/** `{ {"Realm", 123.4}, ... }` (empty table when the payload has no sell prices). */
+export function luaSellTop(top: BuyListItem['sell_top']): string {
+  const entries = (Array.isArray(top) ? top : [])
+    .filter((e) => Array.isArray(e) && e.length >= 2 && Number.isFinite(Number(e[1])))
+    .map((e) => `{ ${luaString(e[0])}, ${luaNumber(e[1])} }`)
+  return `{ ${entries.join(', ')} }`
+}
+
 function epochSeconds(iso: string | undefined): number {
   const ms = iso ? Date.parse(iso) : NaN
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : 0
@@ -87,6 +97,7 @@ export function buildDataLua(payload: BuyListPayload, hash: string, writtenAtIso
           `owned = ${luaNumber(it.owned)}, ` +
           `buy_price = ${luaNumber(it.buy_price)}, ` +
           `sell_realm = ${luaString(it.sell_realm)}, ` +
+          `sell_top = ${luaSellTop(it.sell_top)}, ` +
           `tsm = ${luaString(it.tsm)} },`
       )
     }
