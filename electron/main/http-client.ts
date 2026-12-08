@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import type { CompanionSettings, DjangoPingResult } from '../../shared/settings'
 import { parseLocalAccountingSales } from './local-pnl-parser'
+import { setItemLocale, withLocalizedName } from './item-names'
 
 /**
  * Cliente HTTP mínimo hacia Django (Etapa 2–3 del plan).
@@ -13,6 +14,7 @@ interface PingResponseBody {
   success?: boolean
   server_time?: string
   user?: string | null
+  item_locale?: string
   error?: string
 }
 
@@ -126,7 +128,8 @@ export async function pingDjango(
       return { ok: false, error: body?.error ?? `HTTP ${response.status}` }
     }
 
-    return { ok: true, serverTime: body?.server_time, user: body?.user ?? null }
+    if (body?.item_locale) setItemLocale(body.item_locale)
+    return { ok: true, serverTime: body?.server_time, user: body?.user ?? null, itemLocale: body?.item_locale }
   } catch (error) {
     if (controller.signal.aborted) {
       return { ok: false, error: `Sin respuesta después de ${PING_TIMEOUT_MS}ms` }
@@ -555,6 +558,7 @@ export async function fetchRecentSales(
         net_profit_copper: number
         buyer?: string
         realm?: string
+        display_name?: string
       }>
       total?: number
       total_revenue_copper?: number
@@ -574,7 +578,8 @@ export async function fetchRecentSales(
       id: s.id,
       itemId: s.item_id,
       blizzardId: s.blizzard_id,
-      itemName: s.item_name,
+      // TSM data comes in the language of whoever exported it: show the user's chosen language
+      itemName: s.display_name || s.item_name,
       buyTimeTs: s.buy_time_ts,
       boughtAt: s.bought_at,
       sellTimeTs: s.sell_time_ts,
@@ -617,9 +622,23 @@ const foreverTooltipCache = new Map<number, ItemTooltipDto>()
 /** Wowhead sirve los items de WoW Forever (p. ej. 249274 "Stranglevine") solo con este dataEnv. */
 export const WOWHEAD_FOREVER_ENV = 16
 
+/**
+ * Icono y calidad vienen de Wowhead (inglés); en retail el nombre se sustituye por el del idioma del
+ * usuario, que sirve el propio servidor. WoW Forever no está en nuestra base: ahí queda el de Wowhead.
+ */
 export async function fetchItemTooltip(
   blizzardId: number,
-  source: 'retail' | 'forever' = 'retail'
+  source: 'retail' | 'forever' = 'retail',
+  settings?: Pick<CompanionSettings, 'djangoUrl' | 'companionToken'>
+): Promise<ItemTooltipDto | null> {
+  const base = await fetchWowheadTooltip(blizzardId, source)
+  if (!base || source !== 'retail') return base
+  return withLocalizedName(base, blizzardId, settings)
+}
+
+async function fetchWowheadTooltip(
+  blizzardId: number,
+  source: 'retail' | 'forever'
 ): Promise<ItemTooltipDto | null> {
   const cache = source === 'forever' ? foreverTooltipCache : itemTooltipCache
   if (cache.has(blizzardId)) {

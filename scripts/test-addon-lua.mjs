@@ -34,5 +34,8 @@ assert.match(lua, /name = "Foo \\"Bar\\"", need = 2, target = 3, owned = 1, buy_
 assert.match(lua, /sell_top = \{ \{ "X", 120\.5 \}, \{ "Y\\"z", 100 \} \}, bonus = \{ 1530, 6652 \}, tsm/)
 assert.match(buildDataLua({ realms: [{ name: 'A', slug: 'a', tsm_search: '', items: [{ id: 1, name: 'n', need: 0, target: 0, owned: 0, buy_price: 1, sell_realm: '', tsm: 'n/exact' }] }] }, 'h', ''), /sell_top = \{  \}/)
 assert.match(buildDataLua({ realms: [{ name: 'A', slug: 'a', tsm_search: '', items: [{ id: 1, name: 'n', need: 0, target: 0, owned: 0, buy_price: 1, sell_realm: '', tsm: 'n/exact' }] }] }, 'h', ''), /bonus = \{  \}/)
+const es = buildDataLua({ realms: [{ name: 'A', slug: 'a', tsm_search: '', items: [{ id: 2589, name: 'Paño de lino "ñandú"', need: 1, target: 1, owned: 0, buy_price: 1, sell_realm: '', tsm: 'Paño de lino "ñandú"/exact' }] }] }, 'h', '')
+assert.match(es, /name = "Paño de lino \\"ñandú\\""/)
+assert.match(es, /tsm = "Paño de lino \\"ñandú\\"\/exact"/)
 console.log(lua)
 console.log('addon-lua OK')

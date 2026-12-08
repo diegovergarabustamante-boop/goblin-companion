@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "icon": "node scripts/generate-icon.mjs",
     "test:addon-lua": "node scripts/test-addon-lua.mjs",
+    "test:item-names": "node scripts/test-item-names.mjs",
     "dist": "npm run icon && npm run typecheck && npm run build && electron-builder --win",
     "dist:dir": "npm run icon && npm run build && electron-builder --win --dir"
   },

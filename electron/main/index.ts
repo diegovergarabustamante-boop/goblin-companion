@@ -313,7 +313,7 @@ function registerIpcHandlers(): void {
     getForeverPnl(getSettings(), limit, Boolean(splitByPurchase), Boolean(flipsOnly))
   )
   ipcMain.handle(IpcChannel.GetItemTooltip, (_event, blizzardId: number, source?: 'retail' | 'forever') =>
-    fetchItemTooltip(blizzardId, source)
+    fetchItemTooltip(blizzardId, source, getSettings())
   )
   ipcMain.handle(IpcChannel.GetUpdateStatus, () => updateManager.getStatus())
   ipcMain.handle(IpcChannel.CheckUpdate, () => updateManager.checkForUpdates())
