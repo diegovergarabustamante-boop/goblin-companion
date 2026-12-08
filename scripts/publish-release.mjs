@@ -15,7 +15,7 @@ const BODY = `## Goblin Companion ${TAG}
 
 ### Notes
 - Needs the updated website (item-name endpoints); with an older server everything keeps working in English
-``
+`
 const ASSET_NAME = `GoblinCompanion-Setup-${VERSION}.exe`
 const EXE_PATH = join(process.cwd(), `release/${ASSET_NAME}`)
 
