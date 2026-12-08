@@ -592,7 +592,9 @@ export function PnLSalesTable({ navSlot }: { navSlot: HTMLElement | null }) {
   const filteredSales = sales.filter((s) => {
     const q = searchQuery.toLowerCase().trim()
     if (!q) return true
-    const matchesName = s.itemName.toLowerCase().includes(q)
+    // También el nombre traducido que ya se mostró en la fila (el de los datos locales puede ser "Item 123")
+    const shownName = s.blizzardId ? retailMetaCache[s.blizzardId]?.name ?? '' : ''
+    const matchesName = s.itemName.toLowerCase().includes(q) || shownName.toLowerCase().includes(q)
     const matchesBuyer = s.buyer ? s.buyer.toLowerCase().includes(q) : false
     const matchesRealm = s.realm ? s.realm.toLowerCase().includes(q) : false
     return matchesName || matchesBuyer || matchesRealm
