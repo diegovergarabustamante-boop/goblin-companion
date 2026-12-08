@@ -19,6 +19,8 @@ export interface BuyListItem {
   sell_realm: string
   /** Sell realms, highest price first: [realm, price (gold)]. Optional (older payloads lack it). */
   sell_top?: Array<[string, number]>
+  /** Bonus IDs of the exact version of the item (the addon derives the item level from them). Optional. */
+  bonus?: number[]
   tsm: string
 }
 
@@ -64,6 +66,12 @@ export function luaSellTop(top: BuyListItem['sell_top']): string {
   return `{ ${entries.join(', ')} }`
 }
 
+/** `{ 1530, 6652 }` (empty table when there are no bonus IDs). */
+export function luaIntList(list: number[] | undefined): string {
+  const nums = (Array.isArray(list) ? list : []).filter((n) => Number.isFinite(Number(n)) && Number(n) > 0)
+  return `{ ${nums.map((n) => luaNumber(n)).join(', ')} }`
+}
+
 function epochSeconds(iso: string | undefined): number {
   const ms = iso ? Date.parse(iso) : NaN
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : 0
@@ -98,6 +106,7 @@ export function buildDataLua(payload: BuyListPayload, hash: string, writtenAtIso
           `buy_price = ${luaNumber(it.buy_price)}, ` +
           `sell_realm = ${luaString(it.sell_realm)}, ` +
           `sell_top = ${luaSellTop(it.sell_top)}, ` +
+          `bonus = ${luaIntList(it.bonus)}, ` +
           `tsm = ${luaString(it.tsm)} },`
       )
     }
