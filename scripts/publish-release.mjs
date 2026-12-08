@@ -9,13 +9,13 @@ const TAG = `v${VERSION}`
 const RELEASE_NAME = `Goblin Companion ${TAG}`
 const BODY = `## Goblin Companion ${TAG}
 
-### Fixes
-- **Remote / tunnel users:** new local \`POST /read\` endpoint so the web UI reads SavedVariables from the client PC instead of asking Django to open remote paths
-- Prevents \`File not found\` / 404 on \`/api/load-tsm-from-path/\` when connected through a tunnel
+### New
+- **Item names in your language:** the Companion follows the item-name language chosen in the website Config tab (tooltips, recent sales, P&L search, buy list for the addon)
+- Falls back to the original name if the server has no translation
 
 ### Notes
-- Update recommended for anyone using Companion against a remote Django server
-`
+- Needs the updated website (item-name endpoints); with an older server everything keeps working in English
+``
 const ASSET_NAME = `GoblinCompanion-Setup-${VERSION}.exe`
 const EXE_PATH = join(process.cwd(), `release/${ASSET_NAME}`)
 

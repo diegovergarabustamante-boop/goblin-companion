@@ -164,7 +164,7 @@ function Settings({ onLogout }: SettingsProps): JSX.Element {
               {testResult && (
                 <span className={testResult.ok ? 'test-result test-result--ok' : 'test-result test-result--error'}>
                   {testResult.ok
-                    ? `Connected${testResult.user ? ` as ${testResult.user}` : ''}`
+                    ? `Connected${testResult.user ? ` as ${testResult.user}` : ''}${testResult.itemLocale ? ` · item names: ${testResult.itemLocale}` : ''}`
                     : testResult.error}
                 </span>
               )}

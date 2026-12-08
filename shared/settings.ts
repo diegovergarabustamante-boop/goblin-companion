@@ -102,6 +102,8 @@ export interface DjangoPingResult {
   ok: boolean
   serverTime?: string
   user?: string | null
+  /** Idioma de los nombres de items elegido en la web (Config), p. ej. "es_MX". */
+  itemLocale?: string
   error?: string
 }
 
