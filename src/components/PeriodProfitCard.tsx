@@ -98,6 +98,16 @@ export function PeriodProfitCard(): JSX.Element {
       setCfg({ weekStartDay: s.weekStartDay ?? 1, dayStartHour: s.dayStartHour ?? 0, monthStartDay: s.monthStartDay ?? 1 })
     )
     load()
+    // Refresca cuando el watcher detecta que TSM reescribió el archivo, y cada minuto
+    // (también para que el "día lógico" cambie solo al pasar la hora de inicio).
+    const off = window.goblin.onActivity((e) => {
+      if (/File stable/i.test(e.message ?? '')) load()
+    })
+    const timer = setInterval(load, 60_000)
+    return () => {
+      off()
+      clearInterval(timer)
+    }
   }, [])
 
   async function change(patch: Partial<typeof cfg>): Promise<void> {
