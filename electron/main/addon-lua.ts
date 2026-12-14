@@ -21,6 +21,8 @@ export interface BuyListItem {
   sell_top?: Array<[string, number]>
   /** Bonus IDs of the exact version of the item (the addon derives the item level from them). Optional. */
   bonus?: number[]
+  /** Epoch (s) of the oldest price used for the item; 0 = unknown. Optional (older payloads lack it). */
+  ts?: number
   tsm: string
 }
 
@@ -33,6 +35,12 @@ export interface BuyListRealm {
 
 export interface BuyListPayload {
   generated_at?: string
+  /** Price age (hours) from which the addon warns, set in the website's Config. */
+  warn_hours?: number
+  /** Epoch (s) of the loaded item counts (`owned`); 0 = none or unknown. */
+  inventory_ts?: number
+  /** Identifies the list without dates/limit: the addon restarts its Have tracking with it. */
+  track_hash?: string
   realms: BuyListRealm[]
 }
 
@@ -88,6 +96,10 @@ export function buildDataLua(payload: BuyListPayload, hash: string, writtenAtIso
   // Epoch UTC en segundos: el addon lo compara con time() para avisar de datos viejos.
   lines.push(`  written_ts = ${epochSeconds(writtenAtIso)},`)
   lines.push(`  generated_ts = ${epochSeconds(payload.generated_at)},`)
+  lines.push(`  track_hash = ${luaString(payload.track_hash || hash)},`)
+  // 0 = not sent by the website: the addon uses its own default.
+  lines.push(`  warn_after = ${luaNumber(Number(payload.warn_hours ?? 0) * 3600)},`)
+  lines.push(`  inventory_ts = ${luaNumber(payload.inventory_ts ?? 0)},`)
   lines.push('  realms = {')
   for (const realm of payload.realms) {
     lines.push('    {')
@@ -107,6 +119,7 @@ export function buildDataLua(payload: BuyListPayload, hash: string, writtenAtIso
           `sell_realm = ${luaString(it.sell_realm)}, ` +
           `sell_top = ${luaSellTop(it.sell_top)}, ` +
           `bonus = ${luaIntList(it.bonus)}, ` +
+          `ts = ${luaNumber(it.ts)}, ` +
           `tsm = ${luaString(it.tsm)} },`
       )
     }
